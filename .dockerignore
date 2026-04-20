@@ -1,0 +1,15 @@
+.git
+.gitignore
+.claude
+
+node_modules
+backend/node_modules
+
+npm-debug.log
+*.log
+
+backend/.env
+backend/data
+
+Dockerfile*
+docker-compose*.yml

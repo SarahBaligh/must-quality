@@ -30,6 +30,28 @@ npm run dev
 
 Then open: `http://localhost:3000`
 
+## Docker Run
+
+Build and run with Docker Compose from the project root:
+
+```bash
+docker compose up --build -d
+```
+
+Then open: `http://localhost:3000`
+
+Stop:
+
+```bash
+docker compose down
+```
+
+Notes:
+
+- The app is served from one origin (frontend + API), so existing relative API calls like `/api/auth/me` keep working without localhost conflicts.
+- Backend data is persisted via `./backend/data` bind mount.
+- For production, set a strong `SESSION_SECRET` in your shell or in a `.env` file used by Docker Compose.
+
 ## Requirements
 
 - Node.js LTS (recommended v20+)
