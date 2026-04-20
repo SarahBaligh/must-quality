@@ -12,15 +12,8 @@ services:
       VIRTUAL_HOST: must.hazemgamal.com
       LETSENCRYPT_HOST: must.hazemgamal.com
       SESSION_SECRET: ${SESSION_SECRET:-must-quality-change-in-prod}
-      GMAIL_USER: ${GMAIL_USER:-}
-      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURE: ${SMTP_SECURE:-0}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      DEV_OTP: ${DEV_OTP:-0}
+      DEV_OTP: "1"
+    network_mode: "bridge"
     volumes:
       - ./backend/data:/app/backend/data
     restart: unless-stopped
