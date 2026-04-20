@@ -1,0 +1,17 @@
+{
+  "course_file_reports": [],
+  "quality_standards_reports": [],
+  "users": [
+    {
+      "id": 1776468680512,
+      "name": "مدير النظام",
+      "email": "admin@must.edu.eg",
+      "password": "$2a$10$aykYDVo9lpXpeF2N7NhpnuZRnNJn2.1l4tTlTADwpc5kuZuyOMt5q",
+      "role": "main_admin",
+      "created_at": "2026-04-17T23:31:20.512Z"
+    }
+  ],
+  "otp_codes": [],
+  "courses": [],
+  "forms": []
+}
