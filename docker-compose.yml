@@ -9,6 +9,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      VIRTUAL_HOST: must.hazemgamal.com
+      LETSENCRYPT_HOST: must.hazemgamal.com
       SESSION_SECRET: ${SESSION_SECRET:-must-quality-change-in-prod}
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
