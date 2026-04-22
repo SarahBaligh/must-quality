@@ -14,6 +14,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-must-quality-change-in-prod}
       GMAIL_USER: qualitymust0@gmail.com
       GMAIL_APP_PASSWORD: rdnh rwmm mrih hjab
+      SMTP_FROM: "MUST Quality <qualitymust0@gmail.com>"
       DEV_OTP: "1"
     network_mode: "bridge"
     volumes:
