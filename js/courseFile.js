@@ -270,6 +270,8 @@ async function loadDbCourseCatalog() {
 
   if (!currentUser || currentUser?.permissions?.courses?.view !== true) {
     dbCourseCatalog = [];
+    console.log("current user: ", currentUser);
+    console.log("currentUser.permissions?.courses?.view: ", currentUser?.permissions?.courses?.view);
     console.log("User does not have permission to view courses. Skipping load.");
     return;
   }
