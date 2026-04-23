@@ -267,6 +267,8 @@ function mergeWithDbCourses(courses) {
 
 async function loadDbCourseCatalog() {
   console.log("start loading courses");
+  currentUser |= loadFromStorage(STORAGE_KEYS.currentUser, null);
+
 
   if (!currentUser || currentUser?.permissions?.courses?.view !== true) {
     dbCourseCatalog = [];
