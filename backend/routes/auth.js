@@ -381,4 +381,32 @@ router.put("/users/:id/active", (req, res) => {
   res.json({ message: isActive ? "تم تفعيل الحساب" : "تم تعطيل الحساب" });
 });
 
+// DELETE /api/auth/users/:id
+router.delete("/users/:id", (req, res) => {
+  if (!req.session.user || !hasManageUsersPermission(req)) {
+    return res.status(403).json({ error: "غير مصرح" });
+  }
+
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "معرف المستخدم غير صالح" });
+  }
+
+  const user = db.prepare("SELECT id, role FROM users WHERE id = ?").get(id);
+  if (!user) {
+    return res.status(404).json({ error: "المستخدم غير موجود" });
+  }
+
+  if (user.role === "main_admin") {
+    return res.status(400).json({ error: "لا يمكن حذف حساب المدير العام" });
+  }
+
+  if (id === Number(req.session.user.id)) {
+    return res.status(400).json({ error: "لا يمكن حذف حسابك الحالي" });
+  }
+
+  db.prepare("DELETE FROM users WHERE id = ?").run(id);
+  res.json({ message: "تم حذف المستخدم بنجاح" });
+});
+
 module.exports = router;
