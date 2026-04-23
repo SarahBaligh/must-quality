@@ -1130,6 +1130,7 @@ function initCourseFileModule() {
   syncCourseViewFilters();
   updateCourseViewMode();
   renderCFTable();
+  console.log("loading courses");
   loadDbCourseCatalog();
 }
 
