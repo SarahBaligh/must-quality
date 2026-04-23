@@ -266,17 +266,23 @@ function mergeWithDbCourses(courses) {
 }
 
 async function loadDbCourseCatalog() {
+  console.log("start loading courses");
+
   if (!currentUser || currentUser?.permissions?.courses?.view !== true) {
     dbCourseCatalog = [];
+    console.log("User does not have permission to view courses. Skipping load.");
     return;
   }
   try {
+    console.log("Fetching courses from backend");
     const response = await fetch('/api/courses', { credentials: 'include' });
     if (!response.ok) {
       dbCourseCatalog = [];
+      console.log("Failed to fetch courses from backend.");
       return;
     }
     const payload = await response.json().catch(() => ({}));
+    console.log('Received courses from backend:', payload);
     dbCourseCatalog = (payload.courses || []).map(normalizeCourseItem).filter(Boolean);
     console.log('Loaded DB courses:', {
       count: dbCourseCatalog.length,
