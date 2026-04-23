@@ -43,7 +43,7 @@ function saveQSViewState(state) {
       return;
     }
     localStorage.setItem(QS_VIEW_STATE_KEY, JSON.stringify(state));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function consumeQSViewState() {
@@ -237,10 +237,9 @@ async function submitQualityStandards() {
 
   const canSync =
     currentUser &&
-    currentUser.role !== 'viewer' &&
-    (currentUser.email === 'admin@must.edu.eg' ||
-      currentUser.role === 'admin' ||
-      currentUser.role === 'main_admin');
+    currentUser.permissions &&
+    currentUser.permissions.qualityReports &&
+    currentUser.permissions.qualityReports.create === true;
 
   if (canSync) {
     try {

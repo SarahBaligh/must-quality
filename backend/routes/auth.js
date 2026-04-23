@@ -2,6 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const db = require("../db");
 const { generateOTP, sendOTPEmail } = require("../emailService");
+const { normalizePermissions } = require("../rbac");
 const router = express.Router();
 
 db.clearExpiredOTPs();
@@ -20,9 +21,43 @@ function publicUserFromRow(row) {
     id: row.id,
     name: row.name,
     email: row.email,
-    role: row.role,
-    permissions: parsePermissions(row.permissions),
+    role: row.role_key || row.role,
+    roleId: row.role_id,
+    roleName: row.role_name,
+    permissions: normalizePermissions(parsePermissions(row.role_permissions)),
   };
+}
+
+function getUserByEmailOrName(loginInput) {
+  const isEmail = loginInput.includes("@");
+  const where = isEmail ? "u.email = ?" : "u.name = ?";
+  return db
+    .prepare(
+      `SELECT u.*, r.role_key, r.name AS role_name, r.permissions AS role_permissions
+       FROM users u
+       LEFT JOIN roles r ON r.id = u.role_id
+       WHERE ${where}`,
+    )
+    .get(loginInput);
+}
+
+function getUserByIdWithRole(userId) {
+  return db
+    .prepare(
+      `SELECT u.*, r.role_key, r.name AS role_name, r.permissions AS role_permissions
+       FROM users u
+       LEFT JOIN roles r ON r.id = u.role_id
+       WHERE u.id = ?`,
+    )
+    .get(userId);
+}
+
+function hasManageUsersPermission(req) {
+  return req.session.user?.permissions?.dashboard?.manageUsers === true;
+}
+
+function hasManageRolesPermission(req) {
+  return req.session.user?.permissions?.dashboard?.manageRoles === true;
 }
 
 // GET /api/auth/me — restore session on page load
@@ -44,16 +79,22 @@ router.post("/signup/request-otp", async (req, res) => {
   if (db.prepare("SELECT id FROM users WHERE email = ?").get(email))
     return res.status(409).json({ error: "هذا البريد الإلكتروني مسجل مسبقاً" });
 
-  let role = "viewer";
+  let roleKey = "viewer";
   const emailLower = email.toLowerCase();
 
   if (emailLower.endsWith("@must.edu.eg")) {
-    const users = db
-      .prepare("SELECT * FROM users WHERE lower(email) LIKE '%@must.edu.eg'")
-      .all();
-    if (users.length === 0) role = "main_admin";
-    else role = "admin";
+    const mustUsersCount = db
+      .prepare("SELECT COUNT(*) AS count FROM users WHERE lower(email) LIKE '%@must.edu.eg'")
+      .get().count;
+    if (mustUsersCount === 0) roleKey = "main_admin";
+    else roleKey = "admin";
   }
+
+  const role = db
+    .prepare("SELECT id, role_key, name FROM roles WHERE role_key = ?")
+    .get(roleKey);
+  if (!role)
+    return res.status(500).json({ error: "تعذر تحديد دور الحساب أثناء التسجيل" });
 
   const otp = generateOTP();
   db.saveOTP(email, otp);
@@ -64,18 +105,24 @@ router.post("/signup/request-otp", async (req, res) => {
     return res.status(500).json({ error: "فشل في إرسال كود التحقق" });
   }
 
-  req.session.pendingRegistration = { name, email, password, role };
+  req.session.pendingRegistration = {
+    name,
+    email,
+    password,
+    roleId: role.id,
+    roleKey: role.role_key,
+  };
 
   let roleMsg = "";
-  if (role === "main_admin") roleMsg = " (مدير عام)";
-  else if (role === "admin") roleMsg = " (مدير)";
+  if (role.role_key === "main_admin") roleMsg = " (مدير عام)";
+  else if (role.role_key === "admin") roleMsg = " (مدير)";
   else roleMsg = " (مشاهد)";
 
   const payload = {
     message: result.previewUrl
       ? "تم إنشاء رسالة التحقق (وضع التطوير — افتح الرابط لرؤية الكود)"
       : "تم إرسال كود التحقق إلى بريدك الإلكتروني",
-    assignedRole: role,
+    assignedRole: role.role_key,
     roleMessage: "دورك: " + roleMsg,
   };
   if (result.previewUrl) payload.previewUrl = result.previewUrl;
@@ -106,18 +153,23 @@ router.post("/signup/verify", (req, res) => {
       .json({ error: "انتهت مهلة التسجيل، يرجى المحاولة مرة أخرى" });
 
   const hash = bcrypt.hashSync(pending.password, 10);
-  const defaultPerms = JSON.stringify({ reportAccess: "courseAndQuality" });
+  const defaultPerms = JSON.stringify({ source: "role-based" });
   const insertResult = db
     .prepare(
-      "INSERT INTO users (name, email, password, role, permissions) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO users (name, email, password, role, role_id, permissions) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .run(pending.name, pending.email, hash, pending.role, defaultPerms);
+    .run(
+      pending.name,
+      pending.email,
+      hash,
+      pending.roleKey,
+      pending.roleId,
+      defaultPerms,
+    );
 
   delete req.session.pendingRegistration;
 
-  const row = db
-    .prepare("SELECT * FROM users WHERE id = ?")
-    .get(insertResult.lastInsertRowid);
+  const row = getUserByIdWithRole(insertResult.lastInsertRowid);
   const user = publicUserFromRow(row);
   req.session.user = user;
   res.status(201).json({ user, message: "تم إنشاء الحساب بنجاح" });
@@ -161,12 +213,7 @@ router.post("/login", (req, res) => {
   if (!email || !password)
     return res.status(400).json({ error: "يرجى إدخال جميع البيانات" });
 
-  // Check if input is email or name
-  const isEmail = email.includes("@");
-  const query = isEmail
-    ? "SELECT * FROM users WHERE email = ?"
-    : "SELECT * FROM users WHERE name = ?";
-  const row = db.prepare(query).get(email);
+  const row = getUserByEmailOrName(email);
 
   if (!row || !bcrypt.compareSync(password, row.password))
     return res.status(401).json({ error: "بيانات الدخول غير صحيحة" });
@@ -188,54 +235,107 @@ router.post("/logout", (req, res) => {
 
 // GET /api/auth/users
 router.get("/users", (req, res) => {
-  if (!req.session.user || !["admin", "main_admin"].includes(req.session.user.role))
+  if (!req.session.user || !hasManageUsersPermission(req))
     return res.status(403).json({ error: "غير مصرح" });
 
-  const rows = db
-    .prepare(
-      "SELECT id, name, email, role, is_active, permissions, created_at FROM users ORDER BY id ASC",
-    )
-    .all();
-  const users = rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    email: r.email,
-    role: r.role,
-    isActive: r.is_active !== 0,
-    permissions: parsePermissions(r.permissions),
-    created_at: r.created_at,
-  }));
+  const users = db.getUsersWithRoles();
   res.json({ users });
+});
+
+// GET /api/auth/roles
+router.get("/roles", (req, res) => {
+  if (!req.session.user || !hasManageUsersPermission(req)) {
+    return res.status(403).json({ error: "غير مصرح" });
+  }
+  const roles = db.getRoles();
+  res.json({ roles });
+});
+
+// POST /api/auth/roles
+router.post("/roles", (req, res) => {
+  if (!req.session.user || !hasManageRolesPermission(req)) {
+    return res
+      .status(403)
+      .json({ error: "غير مصرح - يتطلب صلاحيات المدير العام" });
+  }
+
+  const { key, name, permissions } = req.body || {};
+  if (!name || !key || !permissions) {
+    return res.status(400).json({ error: "يرجى إدخال مفتاح واسم وصلاحيات الدور" });
+  }
+
+  const result = db.createRole(String(name).trim(), String(key).trim(), permissions);
+  if (!result.success) return res.status(400).json({ error: result.error });
+
+  res.status(201).json({ message: "تم إنشاء الدور بنجاح", role: result.role });
+});
+
+// PUT /api/auth/roles/:id
+router.put("/roles/:id", (req, res) => {
+  if (!req.session.user || !hasManageRolesPermission(req)) {
+    return res
+      .status(403)
+      .json({ error: "غير مصرح - يتطلب صلاحيات المدير العام" });
+  }
+
+  const { name, key, permissions } = req.body || {};
+  if (!name || !key || !permissions) {
+    return res.status(400).json({ error: "بيانات الدور غير مكتملة" });
+  }
+
+  const result = db.updateRole(req.params.id, { name, key, permissions });
+  if (!result.success) return res.status(400).json({ error: result.error });
+
+  if (req.session.user.roleId === Number(req.params.id)) {
+    const refreshed = db.getUserWithRole(req.session.user.id);
+    if (refreshed) req.session.user = refreshed;
+  }
+
+  res.json({ message: "تم تحديث الدور بنجاح", role: result.role });
+});
+
+// DELETE /api/auth/roles/:id
+router.delete("/roles/:id", (req, res) => {
+  if (!req.session.user || !hasManageRolesPermission(req)) {
+    return res
+      .status(403)
+      .json({ error: "غير مصرح - يتطلب صلاحيات المدير العام" });
+  }
+
+  const result = db.deleteRole(req.params.id);
+  if (!result.success) return res.status(400).json({ error: result.error });
+
+  res.json({ message: "تم حذف الدور بنجاح" });
 });
 
 // PUT /api/auth/users/:id/role
 router.put("/users/:id/role", (req, res) => {
-  if (!req.session.user || req.session.user.role !== "main_admin")
-    return res
-      .status(403)
-      .json({ error: "غير مصرح - يتطلب صلاحيات المدير العام" });
+  if (!req.session.user || !hasManageUsersPermission(req)) {
+    return res.status(403).json({ error: "غير مصرح" });
+  }
 
   const { id } = req.params;
-  const { role } = req.body;
+  const { roleId } = req.body;
 
-  if (!["admin", "viewer", "main_admin"].includes(role))
-    return res.status(400).json({ error: "دور غير صالح" });
+  if (!roleId) return res.status(400).json({ error: "يرجى اختيار دور صالح" });
 
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
   if (!user) return res.status(404).json({ error: "المستخدم غير موجود" });
 
-  if (user.role === "main_admin" && role !== "main_admin")
-    return res
-      .status(400)
-      .json({ error: "لا يمكن تعديل صلاحيات المدير العام" });
+  const result = db.updateUserRole(id, roleId);
+  if (!result.success) return res.status(400).json({ error: result.error });
 
-  db.prepare("UPDATE users SET role = ? WHERE id = ?").run(role, id);
+  if (Number(id) === req.session.user.id) {
+    const refreshed = db.getUserWithRole(req.session.user.id);
+    if (refreshed) req.session.user = refreshed;
+  }
+
   res.json({ message: "تم تحديث الدور بنجاح" });
 });
 
 // PUT /api/auth/users/:id/active
 router.put("/users/:id/active", (req, res) => {
-  if (!req.session.user || req.session.user.role !== "main_admin")
+  if (!req.session.user || !hasManageRolesPermission(req))
     return res
       .status(403)
       .json({ error: "غير مصرح - يتطلب صلاحيات المدير العام" });
@@ -252,30 +352,6 @@ router.put("/users/:id/active", (req, res) => {
   const flag = isActive ? 1 : 0;
   db.prepare("UPDATE users SET is_active = ? WHERE id = ?").run(flag, id);
   res.json({ message: isActive ? "تم تفعيل الحساب" : "تم تعطيل الحساب" });
-});
-
-// PUT /api/auth/users/:id/permissions
-router.put("/users/:id/permissions", (req, res) => {
-  if (
-    !req.session.user ||
-    !["admin", "main_admin"].includes(req.session.user.role)
-  )
-    return res.status(403).json({ error: "غير مصرح" });
-
-  const { id } = req.params;
-  const { permissions } = req.body;
-
-  const target = db.prepare("SELECT role FROM users WHERE id = ?").get(id);
-  if (!target) return res.status(404).json({ error: "المستخدم غير موجود" });
-  if (target.role !== "viewer")
-    return res
-      .status(400)
-      .json({ error: "صلاحيات التقارير تُعدّل لمستخدمي «مشاهد» فقط" });
-
-  const result = db.updateUserPermissions(id, permissions);
-  if (!result.success) return res.status(400).json({ error: result.error });
-
-  res.json({ message: "تم تحديث الصلاحيات بنجاح", user: result.user });
 });
 
 module.exports = router;

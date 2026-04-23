@@ -3,15 +3,11 @@
    Using Backend API
    =================================================== */
 
-/* Access level constants (stored in user.permissions.reportAccess) */
-const ACCESS_LEVELS = {
-  QUALITY_STANDARDS_ONLY: "qualityStandardsOnly",
-  COURSE_REPORTS_ONLY: "courseReportsOnly",
-  COURSE_AND_QUALITY: "courseAndQuality",
-};
-
 /** Full user list from API (إدارة الوصول); البحث يُصفّي عرض الجدول فقط */
 let adminUsersListCache = [];
+
+/** Available roles from API for assignment and management. */
+let adminRolesCache = [];
 
 /** Server-backed course rows for admin UI (dropdown, search, edit-by-code). */
 let adminCoursesCache = null;
@@ -316,24 +312,68 @@ async function deleteForm(id) {
 ============================================ */
 async function loadUsersFromAPI() {
   try {
-    const response = await fetch("/api/auth/users", { credentials: "include" });
-    if (!response.ok) throw new Error("Failed to load users");
-    const data = await response.json();
-    adminUsersListCache = data.users || [];
+    const [usersRes, rolesRes] = await Promise.all([
+      fetch("/api/auth/users", { credentials: "include" }),
+      fetch("/api/auth/roles", { credentials: "include" }),
+    ]);
+    if (!usersRes.ok || !rolesRes.ok) throw new Error("Failed to load users/roles");
+    const usersData = await usersRes.json();
+    const rolesData = await rolesRes.json();
+    adminUsersListCache = usersData.users || [];
+    adminRolesCache = rolesData.roles || [];
+    renderRolesQuickList();
     filterAdminUsersTable();
   } catch (err) {
     console.error("Error loading users:", err);
+    adminRolesCache = [];
+    renderRolesQuickList();
     const users = getUsers();
     adminUsersListCache = (users || []).map((u) => ({
       id: u.id,
       name: u.name,
       email: u.email,
       role: u.role,
+      roleName: u.role,
+      roleId: null,
       isActive: true,
       permissions: u.permissions || {},
     }));
     filterAdminUsersTable();
   }
+}
+
+function renderRolesQuickList() {
+  const wrap = document.getElementById("admin-roles-list");
+  if (!wrap) return;
+  if (!adminRolesCache.length) {
+    wrap.innerHTML = "<div style='color:var(--gray)'>لا توجد أدوار</div>";
+    return;
+  }
+  wrap.innerHTML = adminRolesCache
+    .map(
+      (role) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.45rem 0;border-bottom:1px dashed #e5e7eb">
+        <div>
+          <strong>${role.name}</strong>
+          <div style="font-size:0.8rem;color:var(--gray)">${role.key}${role.isSystem ? " • نظام" : ""}</div>
+        </div>
+        <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
+          ${role.isSystem ? "" : `<button class=\"btn-sm btn-edit\" onclick=\"editRole(${role.id})\">تعديل</button>`}
+          ${role.isSystem ? "" : `<button class=\"btn-sm btn-danger\" onclick=\"deleteRole(${role.id})\">حذف</button>`}
+        </div>
+      </div>
+    `,
+    )
+    .join("");
+}
+
+function buildRoleOptions(selectedRoleId) {
+  return adminRolesCache
+    .map(
+      (role) =>
+        `<option value="${role.id}" ${Number(selectedRoleId) === Number(role.id) ? "selected" : ""}>${role.name} (${role.key})</option>`,
+    )
+    .join("");
 }
 
 function filterAdminUsersTable() {
@@ -367,25 +407,10 @@ function renderUsersTable(users) {
 
   tbody.innerHTML = users
     .map((user) => {
-      const roleLabel =
-        user.role === "main_admin"
-          ? "مدير عام"
-          : user.role === "admin"
-            ? "مدير"
-            : "مشاهد";
-      const permissions = user.permissions || {};
-      const raw = permissions.reportAccess;
-      const currentLevel =
-        raw === ACCESS_LEVELS.QUALITY_STANDARDS_ONLY
-          ? ACCESS_LEVELS.QUALITY_STANDARDS_ONLY
-          : raw === ACCESS_LEVELS.COURSE_REPORTS_ONLY
-            ? ACCESS_LEVELS.COURSE_REPORTS_ONLY
-            : ACCESS_LEVELS.COURSE_AND_QUALITY;
+      const roleLabel = user.roleName || user.role || "-";
       const isActive = user.isActive !== false;
       const accessSelectDisabled =
-        user.role === "main_admin" || user.role === "admin"
-          ? "disabled title='المديرون يرون كل التقارير دائماً'"
-          : "";
+        user.role === "main_admin" ? "disabled title='لا يمكن تعديل المدير العام'" : "";
 
       return `
       <tr>
@@ -397,16 +422,8 @@ function renderUsersTable(users) {
           </span>
         </td>
         <td>
-          <select id="access-${user.id}" ${accessSelectDisabled} style="padding:0.5rem; border:1px solid var(--border-light); border-radius:8px; font-size:0.85rem; font-family:'Cairo',sans-serif; cursor:pointer; max-width:100%" onchange="updateUserPermissions(${user.id})">
-            <option value="${ACCESS_LEVELS.QUALITY_STANDARDS_ONLY}" ${currentLevel === ACCESS_LEVELS.QUALITY_STANDARDS_ONLY ? "selected" : ""}>
-              🏛️ تقارير معايير الجودة فقط
-            </option>
-            <option value="${ACCESS_LEVELS.COURSE_REPORTS_ONLY}" ${currentLevel === ACCESS_LEVELS.COURSE_REPORTS_ONLY ? "selected" : ""}>
-              📄 تقارير ملفات المقررات الدراسية فقط
-            </option>
-            <option value="${ACCESS_LEVELS.COURSE_AND_QUALITY}" ${currentLevel === ACCESS_LEVELS.COURSE_AND_QUALITY ? "selected" : ""}>
-              📊 معايير الجودة + ملفات المقررات الدراسية
-            </option>
+          <select id="role-${user.id}" ${accessSelectDisabled} style="padding:0.5rem; border:1px solid var(--border-light); border-radius:8px; font-size:0.85rem; font-family:'Cairo',sans-serif; cursor:pointer; max-width:100%" onchange="assignUserRole(${user.id})">
+            ${buildRoleOptions(user.roleId)}
           </select>
         </td>
         <td>
@@ -414,13 +431,6 @@ function renderUsersTable(users) {
             <button class="btn-sm" style="background:${isActive ? "#fee2e2" : "#dcfce7"};color:${isActive ? "#dc2626" : "#16a34a"}" onclick="toggleUserActive(${user.id}, ${!isActive})">
               ${isActive ? "❌ تعطيل" : "✅ تفعيل"}
             </button>
-            ${
-              user.role !== "main_admin"
-                ? `
-            <button class="btn-sm btn-edit" onclick="changeUserRole(${user.id})">👤 تغيير الدور</button>
-            `
-                : ""
-            }
           </div>
         </td>
       </tr>
@@ -429,53 +439,32 @@ function renderUsersTable(users) {
     .join("");
 }
 
-async function updateUserPermissions(userId) {
-  const selectEl = document.getElementById(`access-${userId}`);
+async function assignUserRole(userId) {
+  const selectEl = document.getElementById(`role-${userId}`);
   if (!selectEl || selectEl.disabled) return;
-  const reportAccess = selectEl.value;
 
   try {
-    const response = await fetch(`/api/auth/users/${userId}/permissions`, {
+    const response = await fetch(`/api/auth/users/${userId}/role`, {
       method: "PUT",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        permissions: { reportAccess },
+        roleId: Number(selectEl.value),
       }),
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      showToast(data.error || "فشل في تحديث الصلاحيات", "error");
+      showToast(data.error || "فشل في تحديث الدور", "error");
       return;
     }
 
-    if (
-      typeof currentUser !== "undefined" &&
-      currentUser &&
-      Number(userId) === currentUser.id &&
-      data.user &&
-      data.user.permissions
-    ) {
-      currentUser.permissions = data.user.permissions;
-      if (typeof applyNavbarReportAccessVisibility === "function")
-        applyNavbarReportAccessVisibility();
-      if (typeof applyViewReportsTabsForPermissions === "function")
-        applyViewReportsTabsForPermissions();
-    }
-
-    if (data.user && data.user.permissions) {
-      const idx = adminUsersListCache.findIndex((u) => u.id === Number(userId));
-      if (idx !== -1)
-        adminUsersListCache[idx].permissions = data.user.permissions;
-      filterAdminUsersTable();
-    }
-
-    showToast("تم تحديث الصلاحيات بنجاح ✅", "success");
+    await loadUsersFromAPI();
+    showToast("تم تحديث الدور بنجاح ✅", "success");
   } catch (err) {
-    console.error("Error updating permissions:", err);
-    showToast("فشل في تحديث الصلاحيات", "error");
+    console.error("Error updating role:", err);
+    showToast("فشل في تحديث الدور", "error");
   }
 }
 
@@ -503,33 +492,108 @@ async function toggleUserActive(userId, isActive) {
   }
 }
 
-async function changeUserRole(userId) {
-  const newRole = prompt("أدخل الدور الجديد (admin/viewer/main_admin):");
-  if (!newRole || !["admin", "viewer", "main_admin"].includes(newRole)) {
-    showToast("دور غير صالح", "error");
-    return;
+function readRolePermissionsInput(defaultValue) {
+  const raw = prompt(
+    "أدخل الصلاحيات بصيغة JSON",
+    JSON.stringify(defaultValue, null, 2),
+  );
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    showToast("صيغة JSON غير صحيحة", "error");
+    return null;
   }
+}
+
+async function createRole() {
+  const key = prompt("مفتاح الدور (بالإنجليزية):");
+  const name = prompt("اسم الدور:");
+  if (!key || !name) return;
+  const permissions = readRolePermissionsInput({
+    dashboard: { view: false, manageUsers: false, manageRoles: false },
+    courses: { view: true, create: false, update: false, delete: false },
+    courseReports: {
+      view: true,
+      create: false,
+      update: false,
+      delete: false,
+      allowedCourseCodes: [],
+    },
+    qualityReports: { view: true, create: false, update: false, delete: false },
+    forms: { view: true, upload: false, delete: false },
+  });
+  if (!permissions) return;
 
   try {
-    const response = await fetch(`/api/auth/users/${userId}/role`, {
-      method: "PUT",
+    const response = await fetch("/api/auth/roles", {
+      method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: newRole }),
+      body: JSON.stringify({ key, name, permissions }),
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      showToast(data.error || "فشل في تغيير الدور", "error");
+      showToast(data.error || "فشل في إنشاء الدور", "error");
       return;
     }
 
     await loadUsersFromAPI();
-    showToast("تم تغيير الدور بنجاح ✅", "success");
+    showToast("تم إنشاء الدور بنجاح ✅", "success");
   } catch (err) {
-    console.error("Error changing role:", err);
-    showToast("فشل في تغيير الدور", "error");
+    console.error("Error creating role:", err);
+    showToast("فشل في إنشاء الدور", "error");
+  }
+}
+
+async function editRole(roleId) {
+  const role = adminRolesCache.find((r) => Number(r.id) === Number(roleId));
+  if (!role) return;
+  const key = prompt("مفتاح الدور:", role.key);
+  const name = prompt("اسم الدور:", role.name);
+  if (!key || !name) return;
+  const permissions = readRolePermissionsInput(role.permissions);
+  if (!permissions) return;
+
+  try {
+    const response = await fetch(`/api/auth/roles/${roleId}`, {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, name, permissions }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      showToast(data.error || "فشل في تعديل الدور", "error");
+      return;
+    }
+    await loadUsersFromAPI();
+    showToast("تم تعديل الدور بنجاح ✅", "success");
+  } catch (err) {
+    console.error("Error editing role:", err);
+    showToast("فشل في تعديل الدور", "error");
+  }
+}
+
+async function deleteRole(roleId) {
+  if (!confirm("هل أنت متأكد من حذف هذا الدور؟")) return;
+  try {
+    const response = await fetch(`/api/auth/roles/${roleId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      showToast(data.error || "فشل في حذف الدور", "error");
+      return;
+    }
+    await loadUsersFromAPI();
+    showToast("تم حذف الدور بنجاح ✅", "success");
+  } catch (err) {
+    console.error("Error deleting role:", err);
+    showToast("فشل في حذف الدور", "error");
   }
 }
 
@@ -743,7 +807,9 @@ window.initAdminDashboard = async function initAdminDashboard() {
   await loadFormsFromAPI();
   const canManageUsers =
     currentUser &&
-    (currentUser.role === "admin" || currentUser.role === "main_admin");
+    currentUser.permissions &&
+    currentUser.permissions.dashboard &&
+    currentUser.permissions.dashboard.manageUsers === true;
   if (canManageUsers) await loadUsersFromAPI();
   if (typeof buildAdminCourseCodeDropdown === "function")
     buildAdminCourseCodeDropdown();

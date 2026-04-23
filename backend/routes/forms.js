@@ -2,7 +2,7 @@ const express = require("express");
 const path = require("path");
 const db = require("../db");
 const multer = require("multer");
-const { requireAuth, requireAdmin } = require("../middleware/requireAuth");
+const { requireAuth, requirePermission } = require("../middleware/requireAuth");
 const router = express.Router();
 
 // إعداد مجلد رفع الملفات
@@ -20,13 +20,13 @@ const storage = multer.diskStorage({
 const upload = multer({ storage });
 
 // GET /api/forms — Get all forms
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, requirePermission("forms", "view"), (req, res) => {
   const forms = db.getForms();
   res.json({ forms });
 });
 
 // POST /api/forms — Add new form (admin only)
-router.post("/", requireAdmin, (req, res) => {
+router.post("/", requirePermission("forms", "upload"), (req, res) => {
   const { name, filePath } = req.body;
   if (!name || !filePath)
     return res
@@ -39,7 +39,7 @@ router.post("/", requireAdmin, (req, res) => {
 });
 
 // DELETE /api/forms/:id — Delete form (admin only)
-router.delete("/:id", requireAdmin, (req, res) => {
+router.delete("/:id", requirePermission("forms", "delete"), (req, res) => {
   const { id } = req.params;
   const result = db.deleteForm(id);
   if (!result.success) return res.status(400).json({ error: result.error });
@@ -47,16 +47,21 @@ router.delete("/:id", requireAdmin, (req, res) => {
 });
 
 // POST /api/forms/upload — Upload PDF/Word form (admin only)
-router.post("/upload", requireAdmin, upload.single("file"), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "يرجى اختيار ملف" });
-  const { name } = req.body;
-  if (!name) return res.status(400).json({ error: "يرجى إدخال اسم النموذج" });
-  const filePath = req.file.path;
-  const sizeKB = Math.round((req.file.size / 1024) * 100) / 100;
-  const result = db.addForm(name, filePath);
-  // أضف الحجم للعرض
-  result.form.sizeKB = sizeKB;
-  res.status(201).json({ form: result.form, message: "تم رفع النموذج بنجاح" });
-});
+router.post(
+  "/upload",
+  requirePermission("forms", "upload"),
+  upload.single("file"),
+  (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "يرجى اختيار ملف" });
+    const { name } = req.body;
+    if (!name) return res.status(400).json({ error: "يرجى إدخال اسم النموذج" });
+    const filePath = req.file.path;
+    const sizeKB = Math.round((req.file.size / 1024) * 100) / 100;
+    const result = db.addForm(name, filePath);
+    // أضف الحجم للعرض
+    result.form.sizeKB = sizeKB;
+    res.status(201).json({ form: result.form, message: "تم رفع النموذج بنجاح" });
+  },
+);
 
 module.exports = router;

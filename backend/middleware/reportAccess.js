@@ -1,16 +1,18 @@
-/** Viewer permissions.reportAccess — used by course-file & quality-standards list routes */
+const { canAccessCourseCode } = require("../rbac");
 
 function reportAccessLevel(user) {
-  if (!user) return "full";
-  if (user.role === "admin" || user.role === "main_admin") return "full";
-  const p = user.permissions && user.permissions.reportAccess;
-  if (p === "qualityStandardsOnly") return "qualityOnly";
-  if (p === "courseReportsOnly") return "courseOnly";
-  return "full";
+  if (!user) return "none";
+  const c = user.permissions?.courseReports?.view === true;
+  const q = user.permissions?.qualityReports?.view === true;
+  if (c && q) return "full";
+  if (c) return "courseOnly";
+  if (q) return "qualityOnly";
+  return "none";
 }
 
 function requireCourseReportAccess(req, res, next) {
-  if (reportAccessLevel(req.session.user) === "qualityOnly") {
+  const access = reportAccessLevel(req.session.user);
+  if (access === "qualityOnly" || access === "none") {
     return res
       .status(403)
       .json({ error: "لا تملك صلاحية الوصول إلى تقارير ملفات المقررات" });
@@ -19,7 +21,8 @@ function requireCourseReportAccess(req, res, next) {
 }
 
 function requireQualityReportAccess(req, res, next) {
-  if (reportAccessLevel(req.session.user) === "courseOnly") {
+  const access = reportAccessLevel(req.session.user);
+  if (access === "courseOnly" || access === "none") {
     return res
       .status(403)
       .json({ error: "لا تملك صلاحية الوصول إلى تقارير معايير الجودة" });
@@ -27,8 +30,17 @@ function requireQualityReportAccess(req, res, next) {
   next();
 }
 
+function requireCourseCodeScope(req, res, next) {
+  const code = req.body?.course_code || req.body?.code || req.params?.courseCode;
+  if (!canAccessCourseCode(req.session.user, code)) {
+    return res.status(403).json({ error: "لا تملك صلاحية الوصول لهذا المقرر" });
+  }
+  return next();
+}
+
 module.exports = {
   reportAccessLevel,
   requireCourseReportAccess,
   requireQualityReportAccess,
+  requireCourseCodeScope,
 };

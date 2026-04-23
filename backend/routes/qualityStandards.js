@@ -1,8 +1,8 @@
 const express = require('express');
-const db      = require('../db');
-const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
+const db = require('../db');
+const { requireAuth, requirePermission } = require('../middleware/requireAuth');
 const { requireQualityReportAccess } = require('../middleware/reportAccess');
-const router  = express.Router();
+const router = express.Router();
 
 function parseData(raw) {
   try {
@@ -15,7 +15,7 @@ function parseData(raw) {
 function canDeleteQSReport(req, row) {
   const u = req.session.user;
   if (!u) return false;
-  if (['admin', 'main_admin'].includes(u.role)) return true;
+  if (u.permissions?.qualityReports?.delete === true) return true;
   return row.user_id === u.id;
 }
 
@@ -41,7 +41,7 @@ router.get('/:id', requireAuth, requireQualityReportAccess, (req, res) => {
 });
 
 // POST /api/quality-standards  — create (admin only)
-router.post('/', requireAdmin, (req, res) => {
+router.post('/', requirePermission('qualityReports', 'create'), (req, res) => {
   const { type, data } = req.body;
   if (!type || !data)
     return res.status(400).json({ error: 'بيانات ناقصة' });
@@ -54,7 +54,7 @@ router.post('/', requireAdmin, (req, res) => {
 });
 
 // PUT /api/quality-standards/:id  — update (admin only)
-router.put('/:id', requireAdmin, (req, res) => {
+router.put('/:id', requirePermission('qualityReports', 'update'), (req, res) => {
   const { type, data } = req.body;
   if (!db.prepare('SELECT id FROM quality_standards_reports WHERE id = ?').get(req.params.id))
     return res.status(404).json({ error: 'التقرير غير موجود' });

@@ -97,7 +97,9 @@ function originalIsUserAdmin() {
   return (
     typeof currentUser !== "undefined" &&
     currentUser &&
-    currentUser.role === "admin"
+    currentUser.permissions &&
+    currentUser.permissions.forms &&
+    currentUser.permissions.forms.upload === true
   );
 }
 
@@ -159,14 +161,13 @@ function createFileCard(file) {
     </div>
     <div class="file-actions">
       <a href="${file.downloadUrl}" class="btn-download" download>📥 Download Word</a>
-      ${
-        isAdmin
-          ? `
+      ${isAdmin
+      ? `
         <button class="btn-edit-file" onclick="editFile(${file.id})">✏️ Edit</button>
         <button class="btn-delete-file" onclick="deleteFile(${file.id})">🗑️ Delete</button>
       `
-          : ""
-      }
+      : ""
+    }
     </div>
   `;
 
@@ -360,7 +361,7 @@ function updateToggleButton() {
 // Override isUserAdmin to include test mode
 
 function isUserAdmin() {
-  return  isTestAdmin|| originalIsUserAdmin();
+  return isTestAdmin || originalIsUserAdmin();
 }
 
 // Expose functions globally

@@ -509,10 +509,9 @@ async function saveCourseFile() {
 
   const canSync =
     currentUser &&
-    currentUser.role !== 'viewer' &&
-    (currentUser.email === 'admin@must.edu.eg' ||
-      currentUser.role === 'admin' ||
-      currentUser.role === 'main_admin');
+    currentUser.permissions &&
+    currentUser.permissions.courseReports &&
+    currentUser.permissions.courseReports.create === true;
 
   if (canSync) {
     try {
