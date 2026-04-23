@@ -278,6 +278,10 @@ async function loadDbCourseCatalog() {
     }
     const payload = await response.json().catch(() => ({}));
     dbCourseCatalog = (payload.courses || []).map(normalizeCourseItem).filter(Boolean);
+    console.log('Loaded DB courses:', {
+      count: dbCourseCatalog.length,
+      courses: dbCourseCatalog,
+    });
     syncCourseDropdowns();
     syncCourseViewFilters();
     renderCFTable();
