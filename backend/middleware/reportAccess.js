@@ -1,4 +1,4 @@
-const { canAccessCourseCode } = require("../rbac");
+const { canAccessCourseCode, canAccessQualityStandard } = require("../rbac");
 
 function reportAccessLevel(user) {
   if (!user) return "none";
@@ -30,6 +30,13 @@ function requireQualityReportAccess(req, res, next) {
   next();
 }
 
+function requireQualityStandardScope(req, res, next) {
+  if (canAccessQualityStandard(req.session.user, req.body?.data || req.body || req.params?.data)) {
+    return next();
+  }
+  return res.status(403).json({ error: "لا تملك صلاحية الوصول لهذا المعيار" });
+}
+
 function requireCourseCodeScope(req, res, next) {
   const code = req.body?.course_code || req.body?.code || req.params?.courseCode;
   if (!canAccessCourseCode(req.session.user, code)) {
@@ -43,4 +50,5 @@ module.exports = {
   requireCourseReportAccess,
   requireQualityReportAccess,
   requireCourseCodeScope,
+  requireQualityStandardScope,
 };

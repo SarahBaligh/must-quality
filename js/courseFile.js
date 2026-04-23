@@ -249,6 +249,22 @@ function uniqueCourses(courses) {
   return Array.from(new Map(courses.map((c) => [c.code, c])).values()).sort((a, b) => a.code.localeCompare(b.code));
 }
 
+function getAllowedCourseCodes() {
+  const allowed = currentUser?.permissions?.courseReports?.allowedCourseCodes;
+  if (!Array.isArray(allowed) || allowed.length === 0) return [];
+  return allowed.map((code) => String(code || '').trim().toUpperCase()).filter(Boolean);
+}
+
+function canAccessCourseCodeForCurrentUser(code) {
+  const allowed = getAllowedCourseCodes();
+  if (!allowed.length) return true;
+  return allowed.includes(String(code || '').trim().toUpperCase());
+}
+
+function filterCoursesForCurrentUser(courses) {
+  return (courses || []).filter((course) => canAccessCourseCodeForCurrentUser(course.code));
+}
+
 function flattenCourses(regulationKey, programKey = '') {
   const reg = COURSE_REGULATIONS[regulationKey];
   if (!reg) return [];
@@ -326,14 +342,14 @@ function populateProgramDropdown(selectId, regulationKey, includeAll = true) {
 function getSelectedFormCourses() {
   const regulation = document.getElementById('cf-list')?.value || 'new';
   const program = document.getElementById('cf-program')?.value || '';
-  return flattenCourses(regulation, program);
+  return filterCoursesForCurrentUser(flattenCourses(regulation, program));
 }
 
 function buildCourseCodeDropdown(targetId = 'cf-code', includeAll = false, courses = null) {
   const sel = document.getElementById(targetId);
   if (!sel) return;
   const current = sel.value;
-  const sourceCourses = courses || getSelectedFormCourses();
+  const sourceCourses = filterCoursesForCurrentUser(courses || getSelectedFormCourses());
   sel.innerHTML = includeAll ? '<option value="">All</option>' : '<option value="">-- اختر المقرر --</option>';
   sourceCourses.forEach((c) => {
     const opt = document.createElement('option');
@@ -370,7 +386,7 @@ function syncCourseViewFilters() {
     ...flattenCourses('old'),
     ...flattenCourses('new'),
   ]);
-  buildCourseCodeDropdown('filter-course', scope !== 'single', courses);
+  buildCourseCodeDropdown('filter-course', scope !== 'single', filterCoursesForCurrentUser(courses));
   updateCourseViewMode();
 }
 
@@ -476,6 +492,11 @@ function detectProgramFromCourse(regulation, code) {
 }
 
 async function saveCourseFile() {
+  if (currentUser?.permissions?.courseReports?.create !== true) {
+    showToast('لا تملك صلاحية إنشاء تقارير ملفات المقررات', 'error');
+    return;
+  }
+
   const regulation = document.getElementById('cf-list')?.value || '';
   const code = document.getElementById('cf-code')?.value?.trim() || '';
   const name = document.getElementById('cf-name')?.value?.trim() || '';
@@ -483,6 +504,11 @@ async function saveCourseFile() {
 
   if (!regulation || !code || !name || !date) {
     showToast('يرجى استكمال البيانات الأساسية أولاً', 'error');
+    return;
+  }
+
+  if (!canAccessCourseCodeForCurrentUser(code)) {
+    showToast('المقرر المحدد خارج نطاق الصلاحيات الممنوحة لهذا الدور', 'error');
     return;
   }
 
@@ -571,7 +597,10 @@ function getLoadedCourseReports() {
   if (typeof loadFromStorage === 'function' && typeof STORAGE_KEYS !== 'undefined') {
     courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
   }
-  return Array.isArray(courseFileReports) ? courseFileReports : [];
+  const reports = Array.isArray(courseFileReports) ? courseFileReports : [];
+  const allowedCodes = getAllowedCourseCodes();
+  if (!allowedCodes.length) return reports;
+  return reports.filter((report) => allowedCodes.includes(String(report?.code || '').trim().toUpperCase()));
 }
 
 function getFilteredCourseReports({ latestOnly = true } = {}) {
@@ -581,8 +610,10 @@ function getFilteredCourseReports({ latestOnly = true } = {}) {
   const program = document.getElementById('filter-program')?.value || '';
   const scope = document.getElementById('filter-course-scope')?.value || 'all';
   const courseCode = scope === 'single' ? (document.getElementById('filter-course')?.value || '') : '';
+  const allowedCodes = getAllowedCourseCodes();
 
   let data = reports.filter((r) => {
+    if (allowedCodes.length && !canAccessCourseCodeForCurrentUser(r.code)) return false;
     if (semester && r.semester !== semester) return false;
     if (regulation && r.list !== regulation) return false;
     if (program && r.program !== program) return false;

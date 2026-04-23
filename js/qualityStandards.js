@@ -36,6 +36,40 @@ const STATUS_LABELS = { fulfilled: 'مستوفي', partial: 'مستوفي جزئ
 const STATUS_COLORS = { fulfilled: '#166534', partial: '#d97706', unfulfilled: '#dc2626', '': '#64748b' };
 const QS_VIEW_STATE_KEY = 'must_quality_qs_view_state';
 
+function getQualityStandardKey(type, standardNumber) {
+  const cleanType = String(type || '').trim().toLowerCase();
+  const number = Number(standardNumber);
+  if (!cleanType || !Number.isFinite(number) || number <= 0) return '';
+  return `${cleanType}:${number}`;
+}
+
+function getAllowedQualityStandardKeys() {
+  const allowed = currentUser?.permissions?.qualityReports?.allowedStandardKeys;
+  if (!Array.isArray(allowed) || allowed.length === 0) return [];
+  return allowed.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+}
+
+function isQualityStandardAccessible(type, standardNumber) {
+  const allowed = getAllowedQualityStandardKeys();
+  if (!allowed.length) return true;
+  return allowed.includes(getQualityStandardKey(type, standardNumber));
+}
+
+function getAccessibleStandardEntries(type) {
+  return getStandardsByType(type)
+    .map((standard, index) => ({ standard, index, number: index + 1 }))
+    .filter((entry) => isQualityStandardAccessible(type, entry.number));
+}
+
+function filterQualityReportsForCurrentUser(reports) {
+  const allowed = getAllowedQualityStandardKeys();
+  if (!allowed.length) return reports || [];
+  return (reports || []).filter((report) => {
+    const key = getQualityStandardKey(report?.type || report?.accreditationType, report?.standardNumber ?? (Number(report?.standardIndex) + 1));
+    return key && allowed.includes(key);
+  });
+}
+
 function saveQSViewState(state) {
   try {
     if (!state) {
@@ -101,7 +135,7 @@ function getLoadedQualityReports() {
   if (typeof loadFromStorage === 'function' && typeof STORAGE_KEYS !== 'undefined') {
     qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
   }
-  return Array.isArray(qualityStandardsReports) ? qualityStandardsReports : [];
+  return filterQualityReportsForCurrentUser(Array.isArray(qualityStandardsReports) ? qualityStandardsReports : []);
 }
 
 function renderStandards() {
@@ -119,8 +153,14 @@ function renderStandards() {
 
   if (!type) return;
 
-  getStandardsByType(type).forEach((s, i) => {
-    stdNumSel.innerHTML += `<option value="${i}">المعيار ${i + 1}: ${s.name}</option>`;
+  const entries = getAccessibleStandardEntries(type);
+  if (!entries.length) {
+    area.innerHTML = `<div class="viewer-notice">لا توجد معايير متاحة لهذا الدور ضمن نطاق الصلاحيات الحالية</div>`;
+    return;
+  }
+
+  entries.forEach(({ standard, index, number }) => {
+    stdNumSel.innerHTML += `<option value="${index}">المعيار ${number}: ${standard.name}</option>`;
   });
   renderStandardCards();
 }
@@ -134,17 +174,25 @@ function renderStandardCards() {
     return;
   }
 
-  const standards = getStandardsByType(type);
-  const entries = selectedStd !== '' ? [{ standard: standards[parseInt(selectedStd, 10)], index: parseInt(selectedStd, 10) }] : standards.map((standard, index) => ({ standard, index }));
+  const entries = getAccessibleStandardEntries(type);
+  const selectedIndex = selectedStd !== '' ? parseInt(selectedStd, 10) : null;
+  const visibleEntries = selectedIndex !== null
+    ? entries.filter((entry) => entry.index === selectedIndex)
+    : entries;
+
+  if (!visibleEntries.length) {
+    area.innerHTML = `<div class="viewer-notice">لا توجد معايير متاحة لهذا الدور ضمن نطاق الصلاحيات الحالية</div>`;
+    return;
+  }
 
   area.innerHTML = `<div class="form-section"><div class="form-section-title">المعايير والمؤشرات</div><div class="standards-grid" id="stds-grid"></div></div>`;
   const grid = document.getElementById('stds-grid');
-  entries.forEach(({ standard, index }) => {
+  visibleEntries.forEach(({ standard, index, number }) => {
     let rows = '';
     for (let indicator = 1; indicator <= standard.indicators; indicator += 1) {
       rows += `
       <div class="ind-row">
-        <span class="ind-num">${index + 1}.${indicator}</span>
+        <span class="ind-num">${number}.${indicator}</span>
         <span class="ind-name">المؤشر ${indicator}</span>
         <select class="ind-select" id="ind-${index}-${indicator}">
           <option value="">-- اختر --</option>
@@ -159,9 +207,9 @@ function renderStandardCards() {
     grid.innerHTML += `
       <div class="standard-card" data-standard-index="${index}">
         <div class="standard-card-header">
-          <div class="num">${index + 1}</div>
+          <div class="num">${number}</div>
           <div>
-            <div class="name">المعيار ${index + 1}: ${standard.name}</div>
+            <div class="name">المعيار ${number}: ${standard.name}</div>
             <div class="ind-count">${standard.indicators} مؤشر</div>
           </div>
         </div>
@@ -218,6 +266,11 @@ function collectStandardReport(type, standardIndex) {
 }
 
 async function submitQualityStandards() {
+  if (currentUser?.permissions?.qualityReports?.create !== true) {
+    showToast('لا تملك صلاحية إنشاء تقارير معايير الجودة', 'error');
+    return;
+  }
+
   const date = document.getElementById('qs-date')?.value || '';
   const type = document.getElementById('qs-type')?.value || '';
   const selectedStd = document.getElementById('qs-std-num')?.value || '';
@@ -232,14 +285,19 @@ async function submitQualityStandards() {
     return;
   }
 
-  const targets = selectedStd !== '' ? [parseInt(selectedStd, 10)] : getStandardsByType(type).map((_, index) => index);
-  const newReports = targets.map((index) => collectStandardReport(type, index));
+  const accessibleEntries = getAccessibleStandardEntries(type);
+  const targets = selectedStd !== ''
+    ? accessibleEntries.filter((entry) => entry.index === parseInt(selectedStd, 10))
+    : accessibleEntries;
 
-  const canSync =
-    currentUser &&
-    currentUser.permissions &&
-    currentUser.permissions.qualityReports &&
-    currentUser.permissions.qualityReports.create === true;
+  if (!targets.length) {
+    showToast('لا توجد معايير ضمن نطاق الصلاحيات الحالية', 'error');
+    return;
+  }
+
+  const newReports = targets.map((entry) => collectStandardReport(type, entry.index));
+
+  const canSync = true;
 
   if (canSync) {
     try {

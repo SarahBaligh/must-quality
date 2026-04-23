@@ -17,7 +17,13 @@ const PERMISSION_TEMPLATE = {
         delete: false,
         allowedCourseCodes: [],
     },
-    qualityReports: { view: false, create: false, update: false, delete: false },
+    qualityReports: {
+        view: false,
+        create: false,
+        update: false,
+        delete: false,
+        allowedStandardKeys: [],
+    },
     forms: { view: false, upload: false, delete: false },
 };
 
@@ -36,7 +42,13 @@ const DEFAULT_ROLE_DEFINITIONS = [
                 delete: true,
                 allowedCourseCodes: [],
             },
-            qualityReports: { view: true, create: true, update: true, delete: true },
+            qualityReports: {
+                view: true,
+                create: true,
+                update: true,
+                delete: true,
+                allowedStandardKeys: [],
+            },
             forms: { view: true, upload: true, delete: true },
         },
     },
@@ -54,7 +66,13 @@ const DEFAULT_ROLE_DEFINITIONS = [
                 delete: true,
                 allowedCourseCodes: [],
             },
-            qualityReports: { view: true, create: true, update: true, delete: true },
+            qualityReports: {
+                view: true,
+                create: true,
+                update: true,
+                delete: true,
+                allowedStandardKeys: [],
+            },
             forms: { view: true, upload: true, delete: true },
         },
     },
@@ -72,7 +90,13 @@ const DEFAULT_ROLE_DEFINITIONS = [
                 delete: false,
                 allowedCourseCodes: [],
             },
-            qualityReports: { view: true, create: false, update: false, delete: false },
+            qualityReports: {
+                view: true,
+                create: false,
+                update: false,
+                delete: false,
+                allowedStandardKeys: [],
+            },
             forms: { view: true, upload: false, delete: false },
         },
     },
@@ -101,6 +125,25 @@ function normalizeCourseCodes(raw) {
     return out;
 }
 
+function normalizeQualityStandardKeys(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    raw.forEach((entry) => {
+        const text = String(entry || "").trim().toLowerCase();
+        const match = text.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+        if (!match) return;
+        const type = match[1].toLowerCase();
+        const number = String(parseInt(match[2], 10) || 0);
+        if (!number || number === "0") return;
+        const key = `${type}:${number}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push(key);
+    });
+    return out;
+}
+
 function normalizePermissions(input) {
     const src = parseJson(input, {});
     if (src?.__roleKey === "main_admin" || src?.role_key === "main_admin") {
@@ -114,7 +157,13 @@ function normalizePermissions(input) {
                 delete: true,
                 allowedCourseCodes: [],
             },
-            qualityReports: { view: true, create: true, update: true, delete: true },
+            qualityReports: {
+                view: true,
+                create: true,
+                update: true,
+                delete: true,
+                allowedStandardKeys: [],
+            },
             forms: { view: true, upload: true, delete: true },
         };
     }
@@ -142,6 +191,7 @@ function normalizePermissions(input) {
             create: !!src?.qualityReports?.create,
             update: !!src?.qualityReports?.update,
             delete: !!src?.qualityReports?.delete,
+            allowedStandardKeys: normalizeQualityStandardKeys(src?.qualityReports?.allowedStandardKeys),
         },
         forms: {
             view: !!src?.forms?.view,
@@ -161,7 +211,13 @@ function normalizePermissions(input) {
                 delete: true,
                 allowedCourseCodes: [],
             },
-            qualityReports: { view: true, create: true, update: true, delete: true },
+            qualityReports: {
+                view: true,
+                create: true,
+                update: true,
+                delete: true,
+                allowedStandardKeys: [],
+            },
             forms: { view: true, upload: true, delete: true },
         };
     }
@@ -181,6 +237,27 @@ function canAccessCourseCode(user, courseCode) {
     return codes.includes(String(courseCode).trim().toUpperCase());
 }
 
+function normalizeQualityStandardKey(reportOrKey) {
+    if (!reportOrKey) return "";
+    if (typeof reportOrKey === "string") {
+        const match = reportOrKey.trim().toLowerCase().match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+        if (!match) return "";
+        return `${match[1].toLowerCase()}:${String(parseInt(match[2], 10) || 0)}`;
+    }
+    const type = String(reportOrKey.type || reportOrKey.accreditationType || "").trim().toLowerCase();
+    const number = Number(reportOrKey.standardNumber ?? (Number(reportOrKey.standardIndex) + 1));
+    if (!type || !Number.isFinite(number) || number <= 0) return "";
+    return `${type}:${number}`;
+}
+
+function canAccessQualityStandard(user, reportOrKey) {
+    const keys = user?.permissions?.qualityReports?.allowedStandardKeys;
+    if (!Array.isArray(keys) || keys.length === 0) return true;
+    const key = normalizeQualityStandardKey(reportOrKey);
+    if (!key) return false;
+    return keys.includes(key);
+}
+
 function isMainAdmin(user) {
     return user?.role === "main_admin" || user?.roleKey === "main_admin";
 }
@@ -196,7 +273,13 @@ function makeFullPermissions() {
             delete: true,
             allowedCourseCodes: [],
         },
-        qualityReports: { view: true, create: true, update: true, delete: true },
+        qualityReports: {
+            view: true,
+            create: true,
+            update: true,
+            delete: true,
+            allowedStandardKeys: [],
+        },
         forms: { view: true, upload: true, delete: true },
     };
 }
@@ -210,6 +293,8 @@ module.exports = {
     normalizeCourseCodes,
     hasPermission,
     canAccessCourseCode,
+    canAccessQualityStandard,
+    normalizeQualityStandardKey,
     isMainAdmin,
     makeFullPermissions,
 };

@@ -60,7 +60,13 @@ function defaultRolePermissions() {
       delete: false,
       allowedCourseCodes: [],
     },
-    qualityReports: { view: false, create: false, update: false, delete: false },
+    qualityReports: {
+      view: false,
+      create: false,
+      update: false,
+      delete: false,
+      allowedStandardKeys: [],
+    },
     forms: { view: true, upload: false, delete: false },
   };
 }
@@ -72,6 +78,12 @@ function rolePermission(role, moduleKey, fieldKey) {
 function roleCourseCodes(role) {
   return Array.isArray(role?.permissions?.courseReports?.allowedCourseCodes)
     ? role.permissions.courseReports.allowedCourseCodes.join(", ")
+    : "";
+}
+
+function roleQualityStandardKeys(role) {
+  return Array.isArray(role?.permissions?.qualityReports?.allowedStandardKeys)
+    ? role.permissions.qualityReports.allowedStandardKeys.join(", ")
     : "";
 }
 
@@ -122,6 +134,14 @@ function readRoleMatrixPermissions(roleId) {
     permissions.courseReports.allowedCourseCodes = codesInput.value
       .split(/[;,\n]/)
       .map((code) => code.trim().toUpperCase())
+      .filter(Boolean);
+  }
+
+  const standardsInput = document.getElementById(`perm-${roleId}-qualityReports-standards`);
+  if (standardsInput) {
+    permissions.qualityReports.allowedStandardKeys = standardsInput.value
+      .split(/[;,\n]/)
+      .map((value) => value.trim().toLowerCase())
       .filter(Boolean);
   }
 
@@ -474,6 +494,7 @@ function renderRolesMatrix() {
             <th style="min-width: 160px">المفتاح</th>
             ${ROLE_MATRIX_GROUPS.map((group) => `<th style="min-width: 220px">${group.label}</th>`).join("")}
             <th style="min-width: 190px">نطاق المقررات</th>
+            <th style="min-width: 220px">نطاق معايير الجودة</th>
             <th style="min-width: 160px">إجراءات</th>
           </tr>
         </thead>
@@ -495,6 +516,10 @@ function renderRolesMatrix() {
                   <td>
                     <textarea id="perm-${role.id}-courseReports-codes" class="role-matrix-textarea" placeholder="CS101, CS102" ${locked ? "disabled" : ""}>${escapeHtml(roleCourseCodes(role))}</textarea>
                     <div class="role-matrix-hint">لـ «تقارير المقررات» فقط</div>
+                  </td>
+                  <td>
+                    <textarea id="perm-${role.id}-qualityReports-standards" class="role-matrix-textarea" placeholder="institutional:1, programmatic:2" ${locked ? "disabled" : ""}>${escapeHtml(roleQualityStandardKeys(role))}</textarea>
+                    <div class="role-matrix-hint">مثال: institutional:1, programmatic:3</div>
                   </td>
                   <td>
                     <div class="role-matrix-actions">

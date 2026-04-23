@@ -70,24 +70,49 @@ async function loadAllReports() {
     updateStatCount();
     return;
   }
+  const allowedCourseCodes = Array.isArray(currentUser?.permissions?.courseReports?.allowedCourseCodes)
+    ? currentUser.permissions.courseReports.allowedCourseCodes
+      .map((code) => String(code || '').trim().toUpperCase())
+      .filter(Boolean)
+    : [];
+  const filterCourseReports = (reports) => {
+    if (!allowedCourseCodes.length) return reports;
+    return (reports || []).filter((report) =>
+      allowedCourseCodes.includes(String(report?.code || '').trim().toUpperCase()),
+    );
+  };
+  const allowedQualityStandardKeys = Array.isArray(currentUser?.permissions?.qualityReports?.allowedStandardKeys)
+    ? currentUser.permissions.qualityReports.allowedStandardKeys
+      .map((value) => String(value || '').trim().toLowerCase())
+      .filter(Boolean)
+    : [];
+  const filterQualityReports = (reports) => {
+    if (!allowedQualityStandardKeys.length) return reports;
+    return (reports || []).filter((report) => {
+      const type = String(report?.type || report?.accreditationType || '').trim().toLowerCase();
+      const number = Number(report?.standardNumber ?? (Number(report?.standardIndex) + 1));
+      const key = type && Number.isFinite(number) && number > 0 ? `${type}:${number}` : '';
+      return key && allowedQualityStandardKeys.includes(key);
+    });
+  };
   try {
     const [cfRes, qsRes] = await Promise.all([
       fetch("/api/course-file", { credentials: "include" }),
       fetch("/api/quality-standards", { credentials: "include" }),
     ]);
     if (cfRes.ok) {
-      courseFileReports = await cfRes.json();
+      courseFileReports = filterCourseReports(await cfRes.json());
     } else if (cfRes.status === 403) {
       courseFileReports = [];
     } else {
-      courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
+      courseFileReports = filterCourseReports(loadFromStorage(STORAGE_KEYS.courseReports, []));
     }
     if (qsRes.ok) {
-      qualityStandardsReports = await qsRes.json();
+      qualityStandardsReports = filterQualityReports(await qsRes.json());
     } else if (qsRes.status === 403) {
       qualityStandardsReports = [];
     } else {
-      qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
+      qualityStandardsReports = filterQualityReports(loadFromStorage(STORAGE_KEYS.qualityReports, []));
     }
     if (typeof saveToStorage === "function") {
       saveToStorage(STORAGE_KEYS.courseReports, courseFileReports);
@@ -95,8 +120,8 @@ async function loadAllReports() {
     }
   } catch (err) {
     console.error("loadAllReports:", err);
-    courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
-    qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
+    courseFileReports = filterCourseReports(loadFromStorage(STORAGE_KEYS.courseReports, []));
+    qualityStandardsReports = filterQualityReports(loadFromStorage(STORAGE_KEYS.qualityReports, []));
   }
   updateStatCount();
 }

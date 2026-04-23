@@ -36,7 +36,13 @@ function publicUserFromRow(row) {
           delete: true,
           allowedCourseCodes: [],
         },
-        qualityReports: { view: true, create: true, update: true, delete: true },
+        qualityReports: {
+          view: true,
+          create: true,
+          update: true,
+          delete: true,
+          allowedStandardKeys: [],
+        },
         forms: { view: true, upload: true, delete: true },
       }
       : normalizePermissions(parsePermissions(row.role_permissions)),
