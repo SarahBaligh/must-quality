@@ -44,6 +44,9 @@ function getQualityStandardKey(type, standardNumber) {
 }
 
 function getAllowedQualityStandardKeys() {
+  if (currentUser?.role === 'main_admin' || currentUser?.roleKey === 'main_admin') {
+    return null;
+  }
   const allowed = currentUser?.permissions?.qualityReports?.allowedStandardKeys;
   if (!Array.isArray(allowed) || allowed.length === 0) return [];
   return allowed.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
@@ -51,7 +54,8 @@ function getAllowedQualityStandardKeys() {
 
 function isQualityStandardAccessible(type, standardNumber) {
   const allowed = getAllowedQualityStandardKeys();
-  if (!allowed.length) return true;
+  if (allowed === null) return true;
+  if (!allowed.length) return false;
   return allowed.includes(getQualityStandardKey(type, standardNumber));
 }
 
@@ -63,7 +67,8 @@ function getAccessibleStandardEntries(type) {
 
 function filterQualityReportsForCurrentUser(reports) {
   const allowed = getAllowedQualityStandardKeys();
-  if (!allowed.length) return reports || [];
+  if (allowed === null) return reports || [];
+  if (!allowed.length) return [];
   return (reports || []).filter((report) => {
     const key = getQualityStandardKey(report?.type || report?.accreditationType, report?.standardNumber ?? (Number(report?.standardIndex) + 1));
     return key && allowed.includes(key);

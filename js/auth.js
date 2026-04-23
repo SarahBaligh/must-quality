@@ -86,8 +86,10 @@ async function loadAllReports() {
       .map((value) => String(value || '').trim().toLowerCase())
       .filter(Boolean)
     : [];
+  const isMainAdmin = currentUser?.role === "main_admin" || currentUser?.roleKey === "main_admin";
   const filterQualityReports = (reports) => {
-    if (!allowedQualityStandardKeys.length) return reports;
+    if (isMainAdmin) return reports;
+    if (!allowedQualityStandardKeys.length) return [];
     return (reports || []).filter((report) => {
       const type = String(report?.type || report?.accreditationType || '').trim().toLowerCase();
       const number = Number(report?.standardNumber ?? (Number(report?.standardIndex) + 1));

@@ -251,8 +251,9 @@ function normalizeQualityStandardKey(reportOrKey) {
 }
 
 function canAccessQualityStandard(user, reportOrKey) {
+    if (isMainAdmin(user)) return true;
     const keys = user?.permissions?.qualityReports?.allowedStandardKeys;
-    if (!Array.isArray(keys) || keys.length === 0) return true;
+    if (!Array.isArray(keys) || keys.length === 0) return false;
     const key = normalizeQualityStandardKey(reportOrKey);
     if (!key) return false;
     return keys.includes(key);
