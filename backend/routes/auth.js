@@ -81,6 +81,14 @@ function hasManageRolesPermission(req) {
   return req.session.user?.permissions?.dashboard?.manageRoles === true;
 }
 
+function normalizeEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function isMustEmail(value) {
+  return normalizeEmail(value).endsWith("@must.edu.eg");
+}
+
 // GET /api/auth/me — restore session on page load
 router.get("/me", (req, res) => {
   res.json({ user: req.session.user || null });
@@ -89,27 +97,21 @@ router.get("/me", (req, res) => {
 // POST /api/auth/signup/request-otp
 router.post("/signup/request-otp", async (req, res) => {
   const { name, email, password } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
   if (!name || !email || !password)
     return res.status(400).json({ error: "يرجى ملء جميع الحقول" });
+  if (!isMustEmail(normalizedEmail))
+    return res.status(400).json({ error: "يُسمح بالتسجيل فقط باستخدام بريد الجامعة @must.edu.eg" });
   if (password.length < 8)
     return res
       .status(400)
       .json({ error: "كلمة المرور يجب أن تكون 8 أحرف على الأقل" });
 
-  if (db.prepare("SELECT id FROM users WHERE email = ?").get(email))
+  if (db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(normalizedEmail))
     return res.status(409).json({ error: "هذا البريد الإلكتروني مسجل مسبقاً" });
 
-  let roleKey = "viewer";
-  const emailLower = email.toLowerCase();
-
-  if (emailLower.endsWith("@must.edu.eg")) {
-    const mustUsersCount = db
-      .prepare("SELECT COUNT(*) AS count FROM users WHERE lower(email) LIKE '%@must.edu.eg'")
-      .get().count;
-    if (mustUsersCount === 0) roleKey = "main_admin";
-    else roleKey = "admin";
-  }
+  const roleKey = "viewer";
 
   const role = db
     .prepare("SELECT id, role_key, name FROM roles WHERE role_key = ?")
@@ -118,9 +120,9 @@ router.post("/signup/request-otp", async (req, res) => {
     return res.status(500).json({ error: "تعذر تحديد دور الحساب أثناء التسجيل" });
 
   const otp = generateOTP();
-  db.saveOTP(email, otp);
+  db.saveOTP(normalizedEmail, otp);
 
-  const result = await sendOTPEmail(email, otp);
+  const result = await sendOTPEmail(normalizedEmail, otp);
   if (!result.success) {
     console.error("Failed to send OTP:", result.error);
     return res.status(500).json({ error: "فشل في إرسال كود التحقق" });
@@ -128,7 +130,7 @@ router.post("/signup/request-otp", async (req, res) => {
 
   req.session.pendingRegistration = {
     name,
-    email,
+    email: normalizedEmail,
     password,
     roleId: role.id,
     roleKey: role.role_key,
@@ -153,13 +155,15 @@ router.post("/signup/request-otp", async (req, res) => {
 
 // POST /api/auth/signup/verify
 router.post("/signup/verify", (req, res) => {
-  const { email } = req.body;
+  const email = normalizeEmail(req.body?.email);
   const otp = String(req.body?.otp || "").replace(/\D/g, "").trim();
 
   if (!email || !otp)
     return res
       .status(400)
       .json({ error: "يرجى إدخال البريد الإلكتروني وكود التحقق" });
+  if (!isMustEmail(email))
+    return res.status(400).json({ error: "يُسمح بالتسجيل فقط باستخدام بريد الجامعة @must.edu.eg" });
 
   if (otp.length !== 5)
     return res.status(400).json({ error: "كود التحقق يجب أن يكون 5 أرقام" });
@@ -198,10 +202,12 @@ router.post("/signup/verify", (req, res) => {
 
 // POST /api/auth/signup/resend
 router.post("/signup/resend", async (req, res) => {
-  const { email } = req.body;
+  const email = normalizeEmail(req.body?.email);
 
   if (!email)
     return res.status(400).json({ error: "يرجى إدخال البريد الإلكتروني" });
+  if (!isMustEmail(email))
+    return res.status(400).json({ error: "يُسمح بالتسجيل فقط باستخدام بريد الجامعة @must.edu.eg" });
 
   const pending = req.session.pendingRegistration;
   if (!pending || pending.email !== email)

@@ -38,6 +38,14 @@ function saveToStorage(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function isMustEmail(email) {
+  return normalizeEmail(email).endsWith("@must.edu.eg");
+}
+
 function getUsers() {
   let users = loadFromStorage(STORAGE_KEYS.users, []);
   // If not an array or empty, create defaults
@@ -234,12 +242,16 @@ async function doSignup() {
   }
 
   const name = nameEl.value.trim();
-  const email = emailEl.value.trim();
+  const email = normalizeEmail(emailEl.value);
   const pass = passEl.value;
   const pass2 = pass2El.value;
 
   if (!name || !email || !pass || !pass2) {
     showToast("يرجى ملء جميع الحقول", "error");
+    return;
+  }
+  if (!isMustEmail(email)) {
+    showToast("يُسمح بالتسجيل فقط باستخدام بريد الجامعة @must.edu.eg", "error");
     return;
   }
   if (pass.length < 8) {
@@ -273,7 +285,7 @@ async function doSignup() {
     document.getElementById("signup-email").readOnly = true;
 
     // Store email for verification
-    window.pendingSignupEmail = email;
+    window.pendingSignupEmail = normalizeEmail(email);
 
     if (data.previewUrl) {
       showToast(
