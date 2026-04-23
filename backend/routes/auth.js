@@ -2,7 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const db = require("../db");
 const { generateOTP, sendOTPEmail } = require("../emailService");
-const { normalizePermissions } = require("../rbac");
+const { normalizePermissions, isMainAdmin } = require("../rbac");
 const router = express.Router();
 
 db.clearExpiredOTPs();
@@ -17,14 +17,29 @@ function parsePermissions(raw) {
 }
 
 function publicUserFromRow(row) {
+  const roleKey = row.role_key || row.role;
   return {
     id: row.id,
     name: row.name,
     email: row.email,
-    role: row.role_key || row.role,
+    role: roleKey,
     roleId: row.role_id,
     roleName: row.role_name,
-    permissions: normalizePermissions(parsePermissions(row.role_permissions)),
+    permissions: isMainAdmin({ role: roleKey })
+      ? {
+        dashboard: { view: true, manageUsers: true, manageRoles: true },
+        courses: { view: true, create: true, update: true, delete: true },
+        courseReports: {
+          view: true,
+          create: true,
+          update: true,
+          delete: true,
+          allowedCourseCodes: [],
+        },
+        qualityReports: { view: true, create: true, update: true, delete: true },
+        forms: { view: true, upload: true, delete: true },
+      }
+      : normalizePermissions(parsePermissions(row.role_permissions)),
   };
 }
 

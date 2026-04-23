@@ -103,6 +103,21 @@ function normalizeCourseCodes(raw) {
 
 function normalizePermissions(input) {
     const src = parseJson(input, {});
+    if (src?.__roleKey === "main_admin" || src?.role_key === "main_admin") {
+        return {
+            dashboard: { view: true, manageUsers: true, manageRoles: true },
+            courses: { view: true, create: true, update: true, delete: true },
+            courseReports: {
+                view: true,
+                create: true,
+                update: true,
+                delete: true,
+                allowedCourseCodes: [],
+            },
+            qualityReports: { view: true, create: true, update: true, delete: true },
+            forms: { view: true, upload: true, delete: true },
+        };
+    }
     const p = {
         dashboard: {
             view: !!src?.dashboard?.view,
@@ -166,6 +181,26 @@ function canAccessCourseCode(user, courseCode) {
     return codes.includes(String(courseCode).trim().toUpperCase());
 }
 
+function isMainAdmin(user) {
+    return user?.role === "main_admin" || user?.roleKey === "main_admin";
+}
+
+function makeFullPermissions() {
+    return {
+        dashboard: { view: true, manageUsers: true, manageRoles: true },
+        courses: { view: true, create: true, update: true, delete: true },
+        courseReports: {
+            view: true,
+            create: true,
+            update: true,
+            delete: true,
+            allowedCourseCodes: [],
+        },
+        qualityReports: { view: true, create: true, update: true, delete: true },
+        forms: { view: true, upload: true, delete: true },
+    };
+}
+
 module.exports = {
     PERMISSION_TEMPLATE,
     DEFAULT_ROLE_DEFINITIONS,
@@ -175,4 +210,6 @@ module.exports = {
     normalizeCourseCodes,
     hasPermission,
     canAccessCourseCode,
+    isMainAdmin,
+    makeFullPermissions,
 };

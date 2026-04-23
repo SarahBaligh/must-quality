@@ -7,7 +7,24 @@ const {
   normalizePermissions,
   normalizeRoleKey,
   parseJson,
+  isMainAdmin,
 } = require("./rbac");
+
+function fullPermissions() {
+  return {
+    dashboard: { view: true, manageUsers: true, manageRoles: true },
+    courses: { view: true, create: true, update: true, delete: true },
+    courseReports: {
+      view: true,
+      create: true,
+      update: true,
+      delete: true,
+      allowedCourseCodes: [],
+    },
+    qualityReports: { view: true, create: true, update: true, delete: true },
+    forms: { view: true, upload: true, delete: true },
+  };
+}
 
 const dataDir = path.join(__dirname, "data");
 const sessionsDir = path.join(dataDir, "sessions");
@@ -432,7 +449,9 @@ db.getUsersWithRoles = function getUsersWithRoles() {
       roleId: row.role_id,
       roleName: row.role_name,
       isActive: row.is_active !== 0,
-      permissions: normalizePermissions(parseJson(row.role_permissions, {})),
+      permissions: isMainAdmin({ role: row.role_key || row.role })
+        ? fullPermissions()
+        : normalizePermissions(parseJson(row.role_permissions, {})),
       created_at: row.created_at,
     }));
 };
