@@ -131,12 +131,21 @@ function normalizeQualityStandardKeys(raw) {
     const out = [];
     raw.forEach((entry) => {
         const text = String(entry || "").trim().toLowerCase();
-        const match = text.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
-        if (!match) return;
-        const type = match[1].toLowerCase();
-        const number = String(parseInt(match[2], 10) || 0);
-        if (!number || number === "0") return;
-        const key = `${type}:${number}`;
+        let key = "";
+        const genericMatch = text.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+        if (genericMatch) {
+            const type = genericMatch[1].toLowerCase();
+            const number = String(parseInt(genericMatch[2], 10) || 0);
+            if (!number || number === "0") return;
+            key = `${type}:${number}`;
+        } else {
+            const programmaticMatch = text.match(/^programmatic\s*[:#/-]\s*([a-z0-9_]+)\s*[:#/-]\s*(\d+)$/i);
+            if (!programmaticMatch) return;
+            const program = String(programmaticMatch[1] || "").trim().toUpperCase();
+            const number = String(parseInt(programmaticMatch[2], 10) || 0);
+            if (!program || !number || number === "0") return;
+            key = `programmatic:${program}:${number}`;
+        }
         if (seen.has(key)) return;
         seen.add(key);
         out.push(key);
@@ -231,8 +240,9 @@ function hasPermission(user, moduleName, action) {
 }
 
 function canAccessCourseCode(user, courseCode) {
+    if (isMainAdmin(user)) return true;
     const codes = user?.permissions?.courseReports?.allowedCourseCodes;
-    if (!Array.isArray(codes) || codes.length === 0) return true;
+    if (!Array.isArray(codes) || codes.length === 0) return false;
     if (!courseCode) return false;
     return codes.includes(String(courseCode).trim().toUpperCase());
 }
@@ -240,13 +250,26 @@ function canAccessCourseCode(user, courseCode) {
 function normalizeQualityStandardKey(reportOrKey) {
     if (!reportOrKey) return "";
     if (typeof reportOrKey === "string") {
-        const match = reportOrKey.trim().toLowerCase().match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
-        if (!match) return "";
-        return `${match[1].toLowerCase()}:${String(parseInt(match[2], 10) || 0)}`;
+        const text = reportOrKey.trim();
+        const genericMatch = text.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+        if (genericMatch) {
+            const number = String(parseInt(genericMatch[2], 10) || 0);
+            return number && number !== "0" ? `${genericMatch[1].toLowerCase()}:${number}` : "";
+        }
+        const programmaticMatch = text.match(/^programmatic\s*[:#/-]\s*([a-z0-9_]+)\s*[:#/-]\s*(\d+)$/i);
+        if (!programmaticMatch) return "";
+        const program = String(programmaticMatch[1] || "").trim().toUpperCase();
+        const number = String(parseInt(programmaticMatch[2], 10) || 0);
+        if (!program || !number || number === "0") return "";
+        return `programmatic:${program}:${number}`;
     }
     const type = String(reportOrKey.type || reportOrKey.accreditationType || "").trim().toLowerCase();
     const number = Number(reportOrKey.standardNumber ?? (Number(reportOrKey.standardIndex) + 1));
     if (!type || !Number.isFinite(number) || number <= 0) return "";
+    if (type === "programmatic") {
+        const program = String(reportOrKey.program || reportOrKey.programCode || "").trim().toUpperCase();
+        if (program) return `programmatic:${program}:${number}`;
+    }
     return `${type}:${number}`;
 }
 
@@ -256,7 +279,12 @@ function canAccessQualityStandard(user, reportOrKey) {
     if (!Array.isArray(keys) || keys.length === 0) return false;
     const key = normalizeQualityStandardKey(reportOrKey);
     if (!key) return false;
-    return keys.includes(key);
+    if (keys.includes(key)) return true;
+    const genericMatch = key.match(/^programmatic:[A-Z0-9_]+:(\d+)$/);
+    if (genericMatch) {
+        return keys.includes(`programmatic:${genericMatch[1]}`);
+    }
+    return false;
 }
 
 function isMainAdmin(user) {

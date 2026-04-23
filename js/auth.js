@@ -75,8 +75,10 @@ async function loadAllReports() {
       .map((code) => String(code || '').trim().toUpperCase())
       .filter(Boolean)
     : [];
+  const isMainAdmin = currentUser?.role === "main_admin" || currentUser?.roleKey === "main_admin";
   const filterCourseReports = (reports) => {
-    if (!allowedCourseCodes.length) return reports;
+    if (isMainAdmin) return reports;
+    if (!allowedCourseCodes.length) return [];
     return (reports || []).filter((report) =>
       allowedCourseCodes.includes(String(report?.code || '').trim().toUpperCase()),
     );
@@ -86,7 +88,6 @@ async function loadAllReports() {
       .map((value) => String(value || '').trim().toLowerCase())
       .filter(Boolean)
     : [];
-  const isMainAdmin = currentUser?.role === "main_admin" || currentUser?.roleKey === "main_admin";
   const filterQualityReports = (reports) => {
     if (isMainAdmin) return reports;
     if (!allowedQualityStandardKeys.length) return [];

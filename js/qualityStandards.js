@@ -36,10 +36,14 @@ const STATUS_LABELS = { fulfilled: 'مستوفي', partial: 'مستوفي جزئ
 const STATUS_COLORS = { fulfilled: '#166534', partial: '#d97706', unfulfilled: '#dc2626', '': '#64748b' };
 const QS_VIEW_STATE_KEY = 'must_quality_qs_view_state';
 
-function getQualityStandardKey(type, standardNumber) {
+function getQualityStandardKey(type, standardNumber, program = '') {
   const cleanType = String(type || '').trim().toLowerCase();
   const number = Number(standardNumber);
   if (!cleanType || !Number.isFinite(number) || number <= 0) return '';
+  if (cleanType === 'programmatic') {
+    const programCode = String(program || '').trim().toUpperCase();
+    if (programCode) return `programmatic:${programCode}:${number}`;
+  }
   return `${cleanType}:${number}`;
 }
 
@@ -49,24 +53,73 @@ function getAllowedQualityStandardKeys() {
   }
   const allowed = currentUser?.permissions?.qualityReports?.allowedStandardKeys;
   if (!Array.isArray(allowed) || allowed.length === 0) return [];
-  return allowed.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+  return allowed
+    .map((value) => {
+      const raw = String(value || '').trim();
+      const genericMatch = raw.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+      if (genericMatch) {
+        return `${genericMatch[1].toLowerCase()}:${String(parseInt(genericMatch[2], 10) || 0)}`;
+      }
+      const programmaticMatch = raw.match(/^programmatic\s*[:#/-]\s*([a-z0-9_]+)\s*[:#/-]\s*(\d+)$/i);
+      if (programmaticMatch) {
+        return `programmatic:${String(programmaticMatch[1] || '').trim().toUpperCase()}:${String(parseInt(programmaticMatch[2], 10) || 0)}`;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .filter((value) => !value.endsWith(':0'));
 }
 
-function isQualityStandardAccessible(type, standardNumber) {
+function isQualityStandardAccessible(type, standardNumber, program = '') {
   const allowed = getAllowedQualityStandardKeys();
   if (allowed === null) return true;
   if (!allowed.length) return false;
-  return allowed.includes(getQualityStandardKey(type, standardNumber));
+  const key = getQualityStandardKey(type, standardNumber, program);
+  if (!key) return false;
+  if (allowed.includes(key)) return true;
+  const match = key.match(/^programmatic:[A-Z0-9_]+:(\d+)$/);
+  if (match) return allowed.includes(`programmatic:${match[1]}`);
+  return false;
 }
 
-function getAccessibleStandardEntries(type) {
+function getAccessibleStandardEntries(type, program = '') {
   return getStandardsByType(type)
     .map((standard, index) => ({ standard, index, number: index + 1 }))
-    .filter((entry) => isQualityStandardAccessible(type, entry.number));
+    .filter((entry) => isQualityStandardAccessible(type, entry.number, program));
 }
 
-function hasAccessibleStandards(type) {
-  return getAccessibleStandardEntries(type).length > 0;
+function hasAccessibleStandards(type, program = '') {
+  return getAccessibleStandardEntries(type, program).length > 0;
+}
+
+function getAccessibleProgramCodes() {
+  const allowed = getAllowedQualityStandardKeys();
+  const allPrograms = Object.keys(PROGRAM_LABELS);
+  if (allowed === null) return allPrograms;
+  if (!allowed.length) return [];
+  if (allowed.some((key) => /^programmatic:\d+$/.test(key))) return allPrograms;
+  const programSet = new Set();
+  allowed.forEach((key) => {
+    const match = key.match(/^programmatic:([A-Z0-9_]+):\d+$/);
+    if (match) programSet.add(match[1]);
+  });
+  return allPrograms.filter((program) => programSet.has(program));
+}
+
+function applyProgramScopeToSelect(selectId) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  const allowedPrograms = new Set(getAccessibleProgramCodes());
+  const options = Array.from(select.options || []);
+  options.forEach((option) => {
+    if (!option.value) return;
+    const allowed = allowedPrograms.has(String(option.value).toUpperCase());
+    option.disabled = !allowed;
+    option.hidden = !allowed;
+  });
+  if (select.value && !allowedPrograms.has(String(select.value).toUpperCase())) {
+    select.value = '';
+  }
 }
 
 function filterQualityReportsForCurrentUser(reports) {
@@ -74,8 +127,15 @@ function filterQualityReportsForCurrentUser(reports) {
   if (allowed === null) return reports || [];
   if (!allowed.length) return [];
   return (reports || []).filter((report) => {
-    const key = getQualityStandardKey(report?.type || report?.accreditationType, report?.standardNumber ?? (Number(report?.standardIndex) + 1));
-    return key && allowed.includes(key);
+    const key = getQualityStandardKey(
+      report?.type || report?.accreditationType,
+      report?.standardNumber ?? (Number(report?.standardIndex) + 1),
+      report?.program,
+    );
+    if (!key) return false;
+    if (allowed.includes(key)) return true;
+    const match = key.match(/^programmatic:[A-Z0-9_]+:(\d+)$/);
+    return !!(match && allowed.includes(`programmatic:${match[1]}`));
   });
 }
 
@@ -151,9 +211,13 @@ function renderStandards() {
   const type = document.getElementById('qs-type')?.value || '';
   const area = document.getElementById('standards-area');
   const progGroup = document.getElementById('qs-program-group');
+  const program = document.getElementById('qs-program')?.value || '';
   const stdNumSel = document.getElementById('qs-std-num');
   const notesSection = document.getElementById('qs-notes-section');
   if (!area || !progGroup || !stdNumSel || !notesSection) return;
+
+  applyProgramScopeToSelect('qs-program');
+  applyProgramScopeToSelect('filter-qs-program');
 
   progGroup.style.display = type === 'programmatic' ? 'flex' : 'none';
   stdNumSel.innerHTML = '<option value="">-- الكل --</option>';
@@ -163,7 +227,7 @@ function renderStandards() {
 
   if (!type) return;
 
-  const entries = getAccessibleStandardEntries(type);
+  const entries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
   if (!entries.length) {
     stdNumSel.disabled = true;
     if (progGroup && type === 'programmatic') progGroup.style.display = 'none';
@@ -181,6 +245,7 @@ function renderStandards() {
 
 function renderStandardCards() {
   const type = document.getElementById('qs-type')?.value || '';
+  const program = document.getElementById('qs-program')?.value || '';
   const selectedStd = document.getElementById('qs-std-num')?.value || '';
   const area = document.getElementById('standards-area');
   if (!type || !area) {
@@ -188,7 +253,7 @@ function renderStandardCards() {
     return;
   }
 
-  const entries = getAccessibleStandardEntries(type);
+  const entries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
   const selectedIndex = selectedStd !== '' ? parseInt(selectedStd, 10) : null;
   const visibleEntries = selectedIndex !== null
     ? entries.filter((entry) => entry.index === selectedIndex)
@@ -299,7 +364,7 @@ async function submitQualityStandards() {
     return;
   }
 
-  const accessibleEntries = getAccessibleStandardEntries(type);
+  const accessibleEntries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
   const targets = selectedStd !== ''
     ? accessibleEntries.filter((entry) => entry.index === parseInt(selectedStd, 10))
     : accessibleEntries;
@@ -431,9 +496,11 @@ function updateQSStandardOptions() {
 
 function updateQSViewMode() {
   const type = document.getElementById('filter-qs-type')?.value || '';
+  const program = document.getElementById('filter-qs-program')?.value || '';
   const programWrapper = document.getElementById('filter-qs-program-wrapper');
   const reportWrapper = document.getElementById('filter-qs-report-wrapper');
-  const hasProgrammaticScope = hasAccessibleStandards('programmatic');
+  applyProgramScopeToSelect('filter-qs-program');
+  const hasProgrammaticScope = hasAccessibleStandards('programmatic', program);
   if (type === 'programmatic' && !hasProgrammaticScope) {
     if (programWrapper) programWrapper.style.display = 'none';
     if (reportWrapper) reportWrapper.style.display = 'none';

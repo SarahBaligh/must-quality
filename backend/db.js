@@ -440,7 +440,9 @@ db.getUserWithRole = function getUserWithRole(userId) {
     roleId: row.role_id,
     roleName: row.role_name,
     isActive: row.is_active !== 0,
-    permissions: normalizePermissions(parseJson(row.role_permissions, {})),
+    permissions: isMainAdmin({ role: row.role_key || row.role })
+      ? fullPermissions()
+      : normalizePermissions(parseJson(row.role_permissions, {})),
     created_at: row.created_at,
   };
 };

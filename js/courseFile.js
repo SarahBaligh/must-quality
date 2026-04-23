@@ -250,6 +250,9 @@ function uniqueCourses(courses) {
 }
 
 function getAllowedCourseCodes() {
+  if (currentUser?.role === 'main_admin' || currentUser?.roleKey === 'main_admin') {
+    return null;
+  }
   const allowed = currentUser?.permissions?.courseReports?.allowedCourseCodes;
   if (!Array.isArray(allowed) || allowed.length === 0) return [];
   return allowed.map((code) => String(code || '').trim().toUpperCase()).filter(Boolean);
@@ -257,7 +260,8 @@ function getAllowedCourseCodes() {
 
 function canAccessCourseCodeForCurrentUser(code) {
   const allowed = getAllowedCourseCodes();
-  if (!allowed.length) return true;
+  if (allowed === null) return true;
+  if (!allowed.length) return false;
   return allowed.includes(String(code || '').trim().toUpperCase());
 }
 
@@ -599,7 +603,8 @@ function getLoadedCourseReports() {
   }
   const reports = Array.isArray(courseFileReports) ? courseFileReports : [];
   const allowedCodes = getAllowedCourseCodes();
-  if (!allowedCodes.length) return reports;
+  if (allowedCodes === null) return reports;
+  if (!allowedCodes.length) return [];
   return reports.filter((report) => allowedCodes.includes(String(report?.code || '').trim().toUpperCase()));
 }
 
