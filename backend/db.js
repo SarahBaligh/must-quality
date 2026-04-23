@@ -315,7 +315,9 @@ db.getRoles = function getRoles() {
       id: r.id,
       key: r.role_key,
       name: r.name,
-      permissions: normalizePermissions(parseJson(r.permissions, {})),
+      permissions: isMainAdmin({ role: r.role_key })
+        ? fullPermissions()
+        : normalizePermissions(parseJson(r.permissions, {})),
       isSystem: r.is_system === 1,
       created_at: r.created_at,
     }));
@@ -330,7 +332,9 @@ db.getRoleById = function getRoleById(roleId) {
     id: row.id,
     key: row.role_key,
     name: row.name,
-    permissions: normalizePermissions(parseJson(row.permissions, {})),
+    permissions: isMainAdmin({ role: row.role_key })
+      ? fullPermissions()
+      : normalizePermissions(parseJson(row.permissions, {})),
     isSystem: row.is_system === 1,
     created_at: row.created_at,
   };

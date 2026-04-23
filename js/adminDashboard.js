@@ -12,6 +12,122 @@ let adminRolesCache = [];
 /** Server-backed course rows for admin UI (dropdown, search, edit-by-code). */
 let adminCoursesCache = null;
 
+const ROLE_MATRIX_GROUPS = [
+  {
+    key: "dashboard",
+    label: "لوحة التحكم",
+    fields: ["view", "manageUsers", "manageRoles"],
+  },
+  {
+    key: "courses",
+    label: "المقررات",
+    fields: ["view", "create", "update", "delete"],
+  },
+  {
+    key: "courseReports",
+    label: "تقارير المقررات",
+    fields: ["view", "create", "update", "delete"],
+  },
+  {
+    key: "qualityReports",
+    label: "تقارير الجودة",
+    fields: ["view", "create", "update", "delete"],
+  },
+  {
+    key: "forms",
+    label: "النماذج",
+    fields: ["view", "upload", "delete"],
+  },
+];
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function defaultRolePermissions() {
+  return {
+    dashboard: { view: false, manageUsers: false, manageRoles: false },
+    courses: { view: true, create: false, update: false, delete: false },
+    courseReports: {
+      view: false,
+      create: false,
+      update: false,
+      delete: false,
+      allowedCourseCodes: [],
+    },
+    qualityReports: { view: false, create: false, update: false, delete: false },
+    forms: { view: true, upload: false, delete: false },
+  };
+}
+
+function rolePermission(role, moduleKey, fieldKey) {
+  return !!role?.permissions?.[moduleKey]?.[fieldKey];
+}
+
+function roleCourseCodes(role) {
+  return Array.isArray(role?.permissions?.courseReports?.allowedCourseCodes)
+    ? role.permissions.courseReports.allowedCourseCodes.join(", ")
+    : "";
+}
+
+function permissionCell(role, moduleKey, fields, locked = false) {
+  const activeFields = Array.isArray(fields) ? fields : [];
+  return `
+    <div class="role-matrix-grid">
+      ${activeFields
+      .map((field) => {
+        const id = `perm-${role.id}-${moduleKey}-${field}`;
+        const checked = rolePermission(role, moduleKey, field) ? "checked" : "";
+        return `
+            <label class="role-matrix-flag" for="${id}">
+              <input id="${id}" type="checkbox" ${checked} ${locked ? "disabled" : ""} />
+              <span>${field}</span>
+            </label>
+          `;
+      })
+      .join("")}
+    </div>
+  `;
+}
+
+function readRoleMatrixPermissions(roleId) {
+  const permissions = {
+    dashboard: { view: false, manageUsers: false, manageRoles: false },
+    courses: { view: false, create: false, update: false, delete: false },
+    courseReports: {
+      view: false,
+      create: false,
+      update: false,
+      delete: false,
+      allowedCourseCodes: [],
+    },
+    qualityReports: { view: false, create: false, update: false, delete: false },
+    forms: { view: false, upload: false, delete: false },
+  };
+
+  ROLE_MATRIX_GROUPS.forEach((group) => {
+    group.fields.forEach((field) => {
+      const input = document.getElementById(`perm-${roleId}-${group.key}-${field}`);
+      if (input) permissions[group.key][field] = !!input.checked;
+    });
+  });
+
+  const codesInput = document.getElementById(`perm-${roleId}-courseReports-codes`);
+  if (codesInput) {
+    permissions.courseReports.allowedCourseCodes = codesInput.value
+      .split(/[;,\n]/)
+      .map((code) => code.trim().toUpperCase())
+      .filter(Boolean);
+  }
+
+  return permissions;
+}
+
 /* ============================================
    COURSE MANAGEMENT (API-based)
 ============================================ */
@@ -321,12 +437,12 @@ async function loadUsersFromAPI() {
     const rolesData = await rolesRes.json();
     adminUsersListCache = usersData.users || [];
     adminRolesCache = rolesData.roles || [];
-    renderRolesQuickList();
+    renderRolesMatrix();
     filterAdminUsersTable();
   } catch (err) {
     console.error("Error loading users:", err);
     adminRolesCache = [];
-    renderRolesQuickList();
+    renderRolesMatrix();
     const users = getUsers();
     adminUsersListCache = (users || []).map((u) => ({
       id: u.id,
@@ -342,29 +458,58 @@ async function loadUsersFromAPI() {
   }
 }
 
-function renderRolesQuickList() {
-  const wrap = document.getElementById("admin-roles-list");
+function renderRolesMatrix() {
+  const wrap = document.getElementById("admin-roles-matrix");
   if (!wrap) return;
   if (!adminRolesCache.length) {
-    wrap.innerHTML = "<div style='color:var(--gray)'>لا توجد أدوار</div>";
+    wrap.innerHTML = "<div style='color:var(--gray);padding:0.5rem 0'>لا توجد أدوار</div>";
     return;
   }
-  wrap.innerHTML = adminRolesCache
-    .map(
-      (role) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.45rem 0;border-bottom:1px dashed #e5e7eb">
-        <div>
-          <strong>${role.name}</strong>
-          <div style="font-size:0.8rem;color:var(--gray)">${role.key}${role.isSystem ? " • نظام" : ""}</div>
-        </div>
-        <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
-          ${role.isSystem ? "" : `<button class=\"btn-sm btn-edit\" onclick=\"editRole(${role.id})\">تعديل</button>`}
-          ${role.isSystem ? "" : `<button class=\"btn-sm btn-danger\" onclick=\"deleteRole(${role.id})\">حذف</button>`}
-        </div>
-      </div>
-    `,
-    )
-    .join("");
+  wrap.innerHTML = `
+    <div class="role-matrix-shell">
+      <table class="role-matrix-table">
+        <thead>
+          <tr>
+            <th style="min-width: 180px">الدور</th>
+            <th style="min-width: 160px">المفتاح</th>
+            ${ROLE_MATRIX_GROUPS.map((group) => `<th style="min-width: 220px">${group.label}</th>`).join("")}
+            <th style="min-width: 190px">نطاق المقررات</th>
+            <th style="min-width: 160px">إجراءات</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${adminRolesCache
+      .map((role) => {
+        const locked = role.isSystem;
+        return `
+                <tr data-role-row="${role.id}">
+                  <td>
+                    <input id="role-name-${role.id}" class="role-matrix-input" value="${escapeHtml(role.name)}" ${locked ? "disabled" : ""} />
+                    <div class="role-matrix-hint">${locked ? "دور نظامي" : "يمكن التعديل"}</div>
+                  </td>
+                  <td>
+                    <input id="role-key-${role.id}" class="role-matrix-input" value="${escapeHtml(role.key)}" ${locked ? "disabled" : ""} />
+                    <div class="role-matrix-hint">${escapeHtml(role.key)}</div>
+                  </td>
+                  ${ROLE_MATRIX_GROUPS.map((group) => `<td>${permissionCell(role, group.key, group.fields, locked)}</td>`).join("")}
+                  <td>
+                    <textarea id="perm-${role.id}-courseReports-codes" class="role-matrix-textarea" placeholder="CS101, CS102" ${locked ? "disabled" : ""}>${escapeHtml(roleCourseCodes(role))}</textarea>
+                    <div class="role-matrix-hint">لـ «تقارير المقررات» فقط</div>
+                  </td>
+                  <td>
+                    <div class="role-matrix-actions">
+                      <button class="btn-sm btn-edit" onclick="saveRoleMatrixRow(${role.id})" ${locked ? "disabled" : ""}>💾 حفظ</button>
+                      <button class="btn-sm btn-danger" onclick="deleteRole(${role.id})" ${locked ? "disabled" : ""}>🗑️ حذف</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+      })
+      .join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
 }
 
 function buildRoleOptions(selectedRoleId) {
@@ -492,38 +637,14 @@ async function toggleUserActive(userId, isActive) {
   }
 }
 
-function readRolePermissionsInput(defaultValue) {
-  const raw = prompt(
-    "أدخل الصلاحيات بصيغة JSON",
-    JSON.stringify(defaultValue, null, 2),
-  );
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch (_) {
-    showToast("صيغة JSON غير صحيحة", "error");
-    return null;
-  }
-}
-
 async function createRole() {
-  const key = prompt("مفتاح الدور (بالإنجليزية):");
-  const name = prompt("اسم الدور:");
+  const keyInput = document.getElementById("new-role-key");
+  const nameInput = document.getElementById("new-role-name");
+  if (!keyInput || !nameInput) return;
+  const key = keyInput.value.trim();
+  const name = nameInput.value.trim();
   if (!key || !name) return;
-  const permissions = readRolePermissionsInput({
-    dashboard: { view: false, manageUsers: false, manageRoles: false },
-    courses: { view: true, create: false, update: false, delete: false },
-    courseReports: {
-      view: true,
-      create: false,
-      update: false,
-      delete: false,
-      allowedCourseCodes: [],
-    },
-    qualityReports: { view: true, create: false, update: false, delete: false },
-    forms: { view: true, upload: false, delete: false },
-  });
-  if (!permissions) return;
+  const permissions = defaultRolePermissions();
 
   try {
     const response = await fetch("/api/auth/roles", {
@@ -540,6 +661,8 @@ async function createRole() {
       return;
     }
 
+    keyInput.value = "";
+    nameInput.value = "";
     await loadUsersFromAPI();
     showToast("تم إنشاء الدور بنجاح ✅", "success");
   } catch (err) {
@@ -548,14 +671,22 @@ async function createRole() {
   }
 }
 
-async function editRole(roleId) {
+async function saveRoleMatrixRow(roleId) {
   const role = adminRolesCache.find((r) => Number(r.id) === Number(roleId));
-  if (!role) return;
-  const key = prompt("مفتاح الدور:", role.key);
-  const name = prompt("اسم الدور:", role.name);
-  if (!key || !name) return;
-  const permissions = readRolePermissionsInput(role.permissions);
-  if (!permissions) return;
+  if (!role || role.isSystem) return;
+
+  const nameInput = document.getElementById(`role-name-${roleId}`);
+  const keyInput = document.getElementById(`role-key-${roleId}`);
+  if (!nameInput || !keyInput) return;
+
+  const name = nameInput.value.trim();
+  const key = keyInput.value.trim();
+  const permissions = readRoleMatrixPermissions(roleId);
+
+  if (!name || !key) {
+    showToast("يرجى إدخال اسم ومفتاح الدور", "error");
+    return;
+  }
 
   try {
     const response = await fetch(`/api/auth/roles/${roleId}`, {
@@ -566,14 +697,14 @@ async function editRole(roleId) {
     });
     const data = await response.json();
     if (!response.ok) {
-      showToast(data.error || "فشل في تعديل الدور", "error");
+      showToast(data.error || "فشل في حفظ الدور", "error");
       return;
     }
     await loadUsersFromAPI();
-    showToast("تم تعديل الدور بنجاح ✅", "success");
+    showToast("تم حفظ الدور بنجاح ✅", "success");
   } catch (err) {
-    console.error("Error editing role:", err);
-    showToast("فشل في تعديل الدور", "error");
+    console.error("Error saving role:", err);
+    showToast("فشل في حفظ الدور", "error");
   }
 }
 

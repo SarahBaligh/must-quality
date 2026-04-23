@@ -259,6 +259,90 @@ body.menu-open {
   min-width: 0;
 }
 
+.role-matrix-note {
+  margin-bottom: 0.75rem;
+  color: var(--gray);
+  font-size: 0.9rem;
+}
+
+.role-matrix-shell {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.role-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 1250px;
+}
+
+.role-matrix-table th,
+.role-matrix-table td {
+  border-bottom: 1px solid var(--border-light);
+  padding: 0.85rem;
+  vertical-align: top;
+  text-align: right;
+}
+
+.role-matrix-table thead th {
+  background: #f8fafb;
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.role-matrix-input,
+.role-matrix-textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.8rem;
+  font-family: "Cairo", sans-serif;
+  font-size: 0.92rem;
+  background: #fff;
+}
+
+.role-matrix-textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+
+.role-matrix-hint {
+  margin-top: 0.35rem;
+  color: var(--gray);
+  font-size: 0.78rem;
+}
+
+.role-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 0.4rem;
+}
+
+.role-matrix-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: #fdfefe;
+  font-size: 0.8rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.role-matrix-flag input {
+  margin: 0;
+}
+
+.role-matrix-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
 .site-primary-list {
   list-style: none;
   display: flex;

@@ -668,7 +668,19 @@
               <strong style="color:var(--navy)">إدارة الأدوار</strong>
               <button class="btn-sm btn-edit" onclick="createRole()">➕ إنشاء دور</button>
             </div>
-            <div id="admin-roles-list"></div>
+            <div class="form-grid" style="margin-bottom:1rem">
+              <div class="form-group">
+                <label for="new-role-name">اسم الدور</label>
+                <input type="text" id="new-role-name" placeholder="مثال: باحث جودة" />
+              </div>
+              <div class="form-group">
+                <label for="new-role-key">مفتاح الدور</label>
+                <input type="text" id="new-role-key" placeholder="مثال: quality_reviewer" />
+              </div>
+            </div>
+            <div class="role-matrix-note">الجدول أدناه يحدد الصلاحيات الدقيقة لكل دور. اضغط حفظ داخل أي صف لتطبيق
+              التغييرات.</div>
+            <div id="admin-roles-matrix"></div>
           </div>
 
           <div class="form-group" style="margin-bottom: 1.25rem; max-width: 28rem">
