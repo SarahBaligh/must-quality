@@ -3,6 +3,7 @@
    =================================================== */
 
 let courseFileReports = [];
+let dbCourseCatalog = [];
 
 const REGULATION_LABELS = {
   old: 'اللائحة القديمة',
@@ -249,6 +250,43 @@ function uniqueCourses(courses) {
   return Array.from(new Map(courses.map((c) => [c.code, c])).values()).sort((a, b) => a.code.localeCompare(b.code));
 }
 
+function normalizeCourseItem(course) {
+  const code = String(course?.code || '').trim().toUpperCase();
+  if (!code) return null;
+  return {
+    code,
+    name: String(course?.name || '').trim() || code,
+    program: String(course?.program || '').trim(),
+  };
+}
+
+function mergeWithDbCourses(courses) {
+  const base = Array.isArray(courses) ? courses : [];
+  return uniqueCourses([...base, ...dbCourseCatalog]);
+}
+
+async function loadDbCourseCatalog() {
+  if (!currentUser || currentUser?.permissions?.courses?.view !== true) {
+    dbCourseCatalog = [];
+    return;
+  }
+  try {
+    const response = await fetch('/api/courses', { credentials: 'include' });
+    if (!response.ok) {
+      dbCourseCatalog = [];
+      return;
+    }
+    const payload = await response.json().catch(() => ({}));
+    dbCourseCatalog = (payload.courses || []).map(normalizeCourseItem).filter(Boolean);
+    syncCourseDropdowns();
+    syncCourseViewFilters();
+    renderCFTable();
+  } catch (error) {
+    console.error('loadDbCourseCatalog:', error);
+    dbCourseCatalog = [];
+  }
+}
+
 function getAllowedCourseCodes() {
   if (currentUser?.role === 'main_admin' || currentUser?.roleKey === 'main_admin') {
     return null;
@@ -346,7 +384,7 @@ function populateProgramDropdown(selectId, regulationKey, includeAll = true) {
 function getSelectedFormCourses() {
   const regulation = document.getElementById('cf-list')?.value || 'new';
   const program = document.getElementById('cf-program')?.value || '';
-  return filterCoursesForCurrentUser(flattenCourses(regulation, program));
+  return filterCoursesForCurrentUser(mergeWithDbCourses(flattenCourses(regulation, program)));
 }
 
 function buildCourseCodeDropdown(targetId = 'cf-code', includeAll = false, courses = null) {
@@ -390,7 +428,7 @@ function syncCourseViewFilters() {
     ...flattenCourses('old'),
     ...flattenCourses('new'),
   ]);
-  buildCourseCodeDropdown('filter-course', scope !== 'single', filterCoursesForCurrentUser(courses));
+  buildCourseCodeDropdown('filter-course', scope !== 'single', filterCoursesForCurrentUser(mergeWithDbCourses(courses)));
   updateCourseViewMode();
 }
 
@@ -1088,6 +1126,7 @@ function initCourseFileModule() {
   syncCourseViewFilters();
   updateCourseViewMode();
   renderCFTable();
+  loadDbCourseCatalog();
 }
 
 document.addEventListener('DOMContentLoaded', initCourseFileModule);
