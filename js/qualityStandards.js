@@ -65,6 +65,10 @@ function getAccessibleStandardEntries(type) {
     .filter((entry) => isQualityStandardAccessible(type, entry.number));
 }
 
+function hasAccessibleStandards(type) {
+  return getAccessibleStandardEntries(type).length > 0;
+}
+
 function filterQualityReportsForCurrentUser(reports) {
   const allowed = getAllowedQualityStandardKeys();
   if (allowed === null) return reports || [];
@@ -155,14 +159,19 @@ function renderStandards() {
   stdNumSel.innerHTML = '<option value="">-- الكل --</option>';
   area.innerHTML = '';
   notesSection.style.display = type ? 'block' : 'none';
+  stdNumSel.disabled = !type;
 
   if (!type) return;
 
   const entries = getAccessibleStandardEntries(type);
   if (!entries.length) {
+    stdNumSel.disabled = true;
+    if (progGroup && type === 'programmatic') progGroup.style.display = 'none';
     area.innerHTML = `<div class="viewer-notice">لا توجد معايير متاحة لهذا الدور ضمن نطاق الصلاحيات الحالية</div>`;
     return;
   }
+
+  stdNumSel.disabled = false;
 
   entries.forEach(({ standard, index, number }) => {
     stdNumSel.innerHTML += `<option value="${index}">المعيار ${number}: ${standard.name}</option>`;
@@ -424,6 +433,12 @@ function updateQSViewMode() {
   const type = document.getElementById('filter-qs-type')?.value || '';
   const programWrapper = document.getElementById('filter-qs-program-wrapper');
   const reportWrapper = document.getElementById('filter-qs-report-wrapper');
+  const hasProgrammaticScope = hasAccessibleStandards('programmatic');
+  if (type === 'programmatic' && !hasProgrammaticScope) {
+    if (programWrapper) programWrapper.style.display = 'none';
+    if (reportWrapper) reportWrapper.style.display = 'none';
+    return;
+  }
   if (programWrapper) programWrapper.style.display = type === 'programmatic' ? 'flex' : 'none';
   if (reportWrapper) reportWrapper.style.display = type ? 'flex' : 'none';
 }
@@ -608,6 +623,12 @@ function renderQSTable() {
   if (type === 'programmatic' && !program) {
     updateQSViewSummary([]);
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--gray)">اختر البرنامج أولًا لعرض المعايير البرامجية</td></tr>';
+    return;
+  }
+
+  if (type === 'programmatic' && !hasAccessibleStandards('programmatic')) {
+    updateQSViewSummary([]);
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--gray)">لا توجد معايير برامجية ضمن نطاق الصلاحيات الحالية</td></tr>';
     return;
   }
 
