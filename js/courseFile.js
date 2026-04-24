@@ -346,16 +346,12 @@ const COURSE_CODES = uniqueCourses([
 ]);
 
 const CF_DOCS = [
-  'كود المقرر',
-  'تاريخ التقرير',
-  'اسم أستاذ المقرر',
   'توصيف المقرر',
   'تقرير المقرر',
   'البلو برنت',
   'إحصائيات النتائج',
   'نتائج استبيان المقرر',
   'نموذج الامتحان النهائي التحريري',
-  'تسليم نموذج الامتحان التعويضي',
   'نموذج إجابة الامتحان النهائي التحريري',
   'نموذج الامتحان النهائي العملي',
   'نموذج إجابة الامتحان النهائي العملي',
@@ -670,7 +666,7 @@ function getFilteredCourseReports({ latestOnly = true } = {}) {
   const allowedCodes = getAllowedCourseCodes();
 
   let data = reports.filter((r) => {
-    if (allowedCodes.length && !canAccessCourseCodeForCurrentUser(r.code)) return false;
+    if (allowedCodes !== null && allowedCodes.length && !canAccessCourseCodeForCurrentUser(r.code)) return false;
     if (semester && r.semester !== semester) return false;
     if (regulation && r.list !== regulation) return false;
     if (program && r.program !== program) return false;

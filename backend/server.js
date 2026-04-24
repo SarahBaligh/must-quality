@@ -5,7 +5,7 @@ const session = require("express-session");
 const FileStore = require("session-file-store")(session);
 
 const app = express();
-const PORT = process.env.PORT || 5500;
+const PORT = process.env.PORT || 5600;
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

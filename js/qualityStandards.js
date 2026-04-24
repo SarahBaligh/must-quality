@@ -642,7 +642,6 @@ function updateQSTableHeader(isSingleStandard) {
       <th>رقم المعيار</th>
       <th>اسم المعيار</th>
       <th>البرنامج</th>
-      <th>حالة الاستيفاء</th>
       <th>ملاحظات المعيار</th>
     </tr>`;
 }
@@ -932,7 +931,6 @@ async function buildQualityWorkbook(reports) {
       ['اسم المعيار', report.standardName],
       ['البرنامج', report.programLabel || '—'],
       ['تاريخ التقرير', report.date || '—'],
-      ['حالة الاستيفاء', STATUS_LABELS[getStandardStatus(report)] || '—'],
     ], 4);
 
     currentRow += 1;
@@ -990,7 +988,7 @@ async function buildQualityWorkbook(reports) {
   summaryHeaderRowNumber += 1;
 
   const summaryHeaderRow = summarySheet.getRow(summaryHeaderRowNumber);
-  summaryHeaderRow.values = ['م', 'نوع المعيار', 'رقم المعيار', 'اسم المعيار', 'البرنامج', 'حالة الاستيفاء', 'ملاحظات المعيار'];
+  summaryHeaderRow.values = ['م', 'نوع المعيار', 'رقم المعيار', 'اسم المعيار', 'البرنامج', 'ملاحظات المعيار'];
   styleQualityHeaderRow(summaryHeaderRow);
 
   reports.forEach((report, index) => {
@@ -1074,7 +1072,7 @@ function buildAllStandardsPdf(reports) {
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
     <style>*{box-sizing:border-box} body{font-family:Cairo,sans-serif;padding:18px;color:#002147;direction:rtl;font-size:12px} table{width:100%;border-collapse:collapse;font-size:.82rem} th{background:#002147;color:#fff;padding:8px;border:1px solid #001530;text-align:right} @page{size:A4 landscape;margin:12mm}@media print{ @page{size:A4 landscape;margin:12mm} body{margin:0;} }</style></head><body>
     ${buildQualityReportHeader('تقارير معايير الجودة', reports.map((report) => `المعيار ${report.standardNumber}: ${report.standardName}`).join(' | '))}
-    <table><thead><tr><th>م</th><th>نوع المعيار</th><th>رقم المعيار</th><th>اسم المعيار</th><th>البرنامج</th><th>حالة الاستيفاء</th><th>ملاحظات المعيار</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>م</th><th>نوع المعيار</th><th>رقم المعيار</th><th>اسم المعيار</th><th>البرنامج</th><th>ملاحظات المعيار</th></tr></thead><tbody>${rows}</tbody></table>
     </body></html>`;
 }
 
@@ -1088,9 +1086,34 @@ function buildQualityReportHeader(title, subtitle = '') {
         <div style="font-size:0.9rem;color:#4b5563">وحدة ضمان الجودة</div>
         <div style="font-size:1.15rem;font-weight:800;color:#002147;margin-top:6px">${title}</div>
         ${subtitle ? `<div style="font-size:0.82rem;color:#6b7280;margin-top:2px">${subtitle}</div>` : ''}
-      </div>
-      <img src="${location.origin}/assets/images/quality-unit-logo.jpg" alt="Quality" style="width:72px;height:72px;object-fit:contain" />
-    </div>`;
+      </div>`;
+}
+
+function buildQualityStandardPdf(report) {
+  const indicatorRows = getSortedIndicatorEntries(report).map((item, index) => `
+      <tr>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center">${index + 1}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center">${item.indicatorNumber}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center;color:${STATUS_COLORS[item.status] || '#64748b'};font-weight:700">${STATUS_LABELS[item.status] || '—'}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea">${item.notes || '—'}</td>
+      </tr>`).join('');
+
+  const statusLabel = STATUS_LABELS[getStandardStatus(report)] || '—';
+  const metaSubtitle = `المعيار ${report.standardNumber}: ${report.standardName}${report.programLabel ? ` — ${report.programLabel}` : ''} | ${report.typeLabel} | ${report.date || '—'}`;
+
+  return `
+    <html dir="rtl"><head><meta charset="UTF-8"><title>تقرير معيار من معايير الجودة</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>*{box-sizing:border-box} body{font-family:Cairo,sans-serif;padding:18px;color:#002147;direction:rtl;font-size:12px} table{width:100%;border-collapse:collapse;font-size:.82rem} th{background:#002147;color:#fff;padding:8px;border:1px solid #001530;text-align:right} @page{size:A4 landscape;margin:12mm}@media print{ @page{size:A4 landscape;margin:12mm} body{margin:0;} }</style></head><body>
+    ${buildQualityReportHeader('تقرير معيار من معايير الجودة', metaSubtitle)}
+    <div style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>نوع المعيار:</strong> ${report.typeLabel}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>الحالة العامة:</strong> ${statusLabel}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>المعايير:</strong> ${report.standardNumber}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>التاريخ:</strong> ${report.date || '—'}</div>
+    </div>
+    <table><thead><tr><th>م</th><th>رقم المؤشر</th><th>حالة المؤشر</th><th>ملاحظات المؤشر</th></tr></thead><tbody>${indicatorRows}</tbody></table>
+    </body></html>`;
 }
 
 function getSortedIndicatorEntries(report) {

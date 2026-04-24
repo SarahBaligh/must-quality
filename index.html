@@ -17,11 +17,21 @@
   <header class="big-navbar" id="home">
     <div class="must-navbar-main">
       <div class="nav-container primary-nav-shell">
-        <a href="/" class="nav-logo" aria-label="MUST Home — الصفحة الرئيسية"
-          style="display:flex;align-items:center;gap:10px;padding:4px 8px;">
-          <img src="must-logo.png" alt="MUST Logo" class="navbar-logo-img"
-            style="height:46px;width:auto;display:block;" />
-        </a>
+        <div class="must-logo-nav">
+           <a
+            href="/"
+            class="nav-logo"
+            aria-label="MUST Home — الصفحة الرئيسية"
+          >
+            <img
+              src="assets//images/mustlogoHeader.png"
+              alt="MUST Logo"
+              class="navbar-logo-img"
+              style="height:60px;width:auto;display:block;"
+            />
+          </a>
+          <span>Misr University For <br> Science and Technology</span>
+         </div>
 
         <div class="nav-right-cluster">
 
@@ -34,10 +44,9 @@
               </svg>
             </button>
             <div class="nav-reports-menu">
-              <a href="#page-quality-standards" class="nav-reports-link" id="nav-dropdown-quality-page">تقارير جوده</a>
-              <a href="#page-course-file" class="nav-reports-link" id="nav-dropdown-course-page">تقارير مقررات
-                دراسيه</a>
-            </div>
+                <a href="#page-course-file" class="nav-reports-link" id="nav-dropdown-course-page">تقارير ملفات المقررات الدراسيه</a>
+                <a href="#page-quality-standards" class="nav-reports-link" id="nav-dropdown-quality-page">تقارير معايير الدراسه الذاتية</a>
+              </div>
           </div>
 
           <!-- عرض تقارير -->
@@ -49,10 +58,8 @@
               </svg>
             </button>
             <div class="nav-reports-menu">
-              <a href="#" class="nav-reports-link" id="nav-dropdown-view-quality"
-                onclick="openViewReportsTab('quality'); return false;">ملف المعايير</a>
-              <a href="#" class="nav-reports-link" id="nav-dropdown-view-course"
-                onclick="openViewReportsTab('course'); return false;">ملف مقررات الدراسية</a>
+                <a href="page-view-reports" class="nav-reports-link" id="nav-dropdown-view-course" onclick="openViewReportsTab('course'); return false;">تقارير ملفات المقررات الدراسيه</a>
+                <a href="page-view-reports" class="nav-reports-link" id="nav-dropdown-view-quality" onclick="openViewReportsTab('quality'); return false;">تقارير معايير الدراسه الذاتية</a>
             </div>
           </div>
 
@@ -198,127 +205,6 @@
     </div>
   </header>
 
-  <!-- ===================== HOME PAGE
-  <!
-<!-- ===================== APP SUB-NAV (shown after login) ===================== -->
-  <!--
-    <div class="app-subnav" id="app-subnav" style="display: none">
-      <div class="app-subnav-inner">
-        <div class="app-subnav-links">
-          <button
-            class="app-nav-btn"
-            id="nav-admin-dashboard"
-            onclick="guardedNav('admin-dashboard', this, 'admin')"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <rect x="3" y="3" width="7" height="7"></rect>
-              <rect x="14" y="3" width="7" height="7"></rect>
-              <rect x="14" y="14" width="7" height="7"></rect>
-              <rect x="3" y="14" width="7" height="7"></rect>
-            </svg>
-            لوحة التحكم
-          </button>
-          <button
-            class="app-nav-btn"
-            id="nav-course"
-            onclick="guardedNav('course-file', this, 'admin')"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-            تقرير ملف المقرر
-          </button>
-          <button
-            class="app-nav-btn"
-            id="nav-quality"
-            onclick="guardedNav('quality-standards', this, 'admin')"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="9 11 12 14 22 4" />
-            </svg>
-            تقرير معايير الجودة
-          </button>
-          <button
-            class="app-nav-btn"
-            id="nav-view-reports"
-            onclick="guardedNav('view-reports', this, 'viewer')"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <path d="M3 9h18M9 21V9" />
-            </svg>
-            عرض التقارير
-          </button>
-          <button
-            class="app-nav-btn"
-            id="nav-user-profile"
-            onclick="guardedNav('user-profile', this, 'viewer')"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-            ملفي الشخصي
-          </button>
-        </div>
-        -->
-  <!-- <div class="app-subnav-user" id="subnav-user-bar">
-        -->
-  <!-- filled by auth.js -->
-  <!---
-        </div> -->
-  </div>
-  </div>
-  <!-- <div class="app-subnav" id="app-subnav" style="display: none">
-        <div class="app-subnav-inner">
-          <div class="app-subnav-links">
-            /* Lines 299-391 omitted */
-          </div>
-          <div class="app-subnav-user" id="subnav-user-bar">
-            --->
-  <!-- filled by auth.js -->
-  <!--
-          </div>
-        </div>
-      </div> -->
-
   <!-- ===================== SLIDER (VISIBLE ON ALL PAGES) ===================== -->
   <div class="slider-container">
     <div class="slide active">
@@ -347,19 +233,6 @@
     </div>
 
     <div class="slide">
-      <img src="assets/images/slider5.jpg" alt="slider5" />
-      <div class="slide-overlay">
-        <div class="slide-text">
-          <h1>وحدة <span>ضمان الجودة</span></h1>
-          <p>
-            جامعة مصر للعلوم والتكنولوجيا – ملتزمون بتحقيق أعلى معايير
-            الجودة الأكاديمية والمؤسسية
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <div class="slide">
       <img src="assets/images/slider3.jpg" alt="slider3" />
       <div class="slide-overlay">
         <div class="slide-text">
@@ -372,31 +245,6 @@
       </div>
     </div>
 
-    <div class="slide">
-      <img src="assets/images/slider6.jpeg" alt="slider6" />
-      <div class="slide-overlay">
-        <div class="slide-text">
-          <h1>التطوير <span>المستمر</span></h1>
-          <p>
-            الالتزام بتحسين العمليات الأكاديمية والإدارية بشكل مستمر لضمان
-            الجودة العالية
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <div class="slide">
-      <img src="assets/images/slider7.jpeg" alt="slider7" />
-      <div class="slide-overlay">
-        <div class="slide-text">
-          <h1>الشراكات <span>الاستراتيجية</span></h1>
-          <p>
-            بناء شراكات مع المؤسسات التعليمية والجهات المعنية لتعزيز الجودة
-            والاعتماد
-          </p>
-        </div>
-      </div>
-    </div>
     <!-- Removed slides: Accreditation Standards and Progress Tracking -->
     <button type="button" class="slider-btn slider-btn--back" dir="ltr" onclick="changeSlide(-1)"
       aria-label="الشريحة السابقة">
@@ -760,7 +608,7 @@
           </div>
           <div class="form-group">
             <label>اختيار الائحه</label>
-            <select id="cf-list">
+            <select id="cf-list" onchange="syncCourseDropdowns()">
               <option value="">-- اختر اللائحة --</option>
               <option value="new">اللائحة الجديدة</option>
               <option value="old">اللائحة القديمة</option>
@@ -836,12 +684,6 @@
               onclick="console.log('Save button clicked'); saveCourseFile();">
               💾 حفظ التقرير
             </button>
-            <button class="btn-success" onclick="exportCFPDF()">
-              📄 تصدير PDF
-            </button>
-            <button class="btn-primary" onclick="exportCFPDF()">
-              📄 تصدير PDF
-            </button>
           </div>
           <button class="btn-outline" onclick="resetCourseForm()">
             مسح البيانات
@@ -907,12 +749,6 @@
           <button class="btn-primary" onclick="submitQualityStandards()">
             💾 حفظ التقرير
           </button>
-          <button class="btn-success" onclick="exportQSPDF()">
-            📄 تصدير PDF
-          </button>
-          <button class="btn-success" onclick="exportQSExcel()">
-            📊 تصدير Excel
-          </button>
           <button class="btn-outline" onclick="resetQSForm()">🔄 مسح</button>
         </div>
       </div>
@@ -955,13 +791,6 @@
         </div>
         <div class="filter-bar report-view-filter-bar">
           <div class="filter-item">
-            <label>طريقة العرض</label>
-            <select id="filter-course-scope" onchange="updateCourseViewMode(); renderCFTable()">
-              <option value="all">كل التقارير / كل المقررات</option>
-              <option value="single">تقرير مقرر معين</option>
-            </select>
-          </div>
-          <div class="filter-item">
             <label>الفصل الدراسي</label>
             <select id="filter-semester" onchange="renderCFTable()">
               <option value="">الكل</option>
@@ -978,22 +807,13 @@
               <option value="old">اللائحة القديمة</option>
             </select>
           </div>
-          <div class="filter-item">
-            <label>البرنامج</label>
-            <select id="filter-program" onchange="onCourseViewFilterChanged()">
-              <option value="">الكل</option>
-            </select>
-          </div>
-          <div class="filter-item" id="filter-course-wrapper">
+          <div class="filter-item" >
             <label>المادة / المقرر</label>
             <select id="filter-course" onchange="renderCFTable()">
               <option value="">-- اختر المقرر --</option>
             </select>
           </div>
           <div class="view-actions-group">
-            <button class="btn-primary" style="align-self: flex-end; padding: 0.55rem 1.2rem" onclick="renderCFTable()">
-              👁️ عرض
-            </button>
             <button class="btn-primary" style="align-self: flex-end; padding: 0.55rem 1.2rem"
               onclick="exportCFViewPDF()">
               📄 PDF
@@ -1005,33 +825,6 @@
           </div>
         </div>
         <div class="report-view-summary" id="cf-view-summary"></div>
-        <div class="report-table-wrapper">
-          <table class="report-table">
-            <thead>
-              <tr>
-                <th>م</th>
-                <th>آخر تاريخ تقرير</th>
-                <th>اللائحة</th>
-                <th>كود المقرر</th>
-                <th>اسم المقرر</th>
-                <th>أستاذ المقرر</th>
-                <th>الفصل</th>
-                <th>ملاحظات</th>
-              </tr>
-            </thead>
-            <tbody id="cf-view-body">
-              <tr>
-                <td colspan="8" style="
-                      text-align: center;
-                      padding: 2rem;
-                      color: var(--gray);
-                    ">
-                  لا توجد تقارير مُدخلة بعد
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </div>
 
       <!-- Quality Standards Tab -->
@@ -1073,9 +866,6 @@
             </select>
           </div>
           <div class="view-actions-group">
-            <button class="btn-primary" style="align-self: flex-end; padding: 0.55rem 1.2rem" onclick="renderQSTable()">
-              👁️ عرض
-            </button>
             <button class="btn-primary" style="align-self: flex-end; padding: 0.55rem 1.2rem"
               onclick="exportQSViewPDF()">
               📄 PDF
@@ -1087,34 +877,6 @@
           </div>
         </div>
         <div class="report-view-summary" id="qs-view-summary"></div>
-        <div class="report-table-wrapper">
-          <table class="report-table">
-            <thead id="qs-view-head">
-              <tr>
-                <th>م</th>
-                <th>تاريخ التقرير</th>
-                <th>نوع المعيار</th>
-                <th>رقم المعيار</th>
-                <th>اسم المعيار</th>
-                <th>البرنامج</th>
-                <th>مستوفي</th>
-                <th>مستوفي جزئي</th>
-                <th>غير مستوفي</th>
-              </tr>
-            </thead>
-            <tbody id="qs-view-body">
-              <tr>
-                <td colspan="9" style="
-                      text-align: center;
-                      padding: 2rem;
-                      color: var(--gray);
-                    ">
-                  لا توجد تقارير مُدخلة بعد
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   </div>
@@ -1347,8 +1109,13 @@
       <!-- Signup Panel -->
       <div class="auth-panel" id="panel-signup">
         <div class="auth-field">
-          <label>الاسم <span class="req">*</span></label>
-          <input type="text" id="signup-name" placeholder="الاسم الكامل" autocomplete="name" />
+          <label>الاسم الاول <span class="req">*</span></label>
+          <input type="text" id="signup-name" placeholder="الاسم الاول" autocomplete="name" />
+        </div>
+
+        <div class="auth-field">
+          <label>الاسم الاخير <span class="req">*</span></label>
+          <input type="text" id="signup-name" placeholder="الاسم الاخير" autocomplete="name" />
         </div>
 
         <div class="auth-field">

@@ -471,9 +471,6 @@ function updateNavAuth() {
         <a href="#page-admin-dashboard" class="auth-dashboard-link" id="adminDashboardLink" style="display:${isAdmin ? "inline-flex" : "none"}">Dashboard</a>
         <a href="#page-user-profile" class="auth-profile-link" id="userProfileLink">Profile</a>
         <div class="auth-user-chip">
-          <span class="auth-user-name">${currentUser.name}</span>
-          <span class="role-chip role-${effectiveRole}">${roleLabel}</span>
-        </div>
         <button class="auth-logout-btn" id="siteLogoutBtn" type="button" onclick="doLogout()">Logout</button>
       `;
     }
