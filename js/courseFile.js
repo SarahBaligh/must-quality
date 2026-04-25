@@ -3,6 +3,7 @@
    =================================================== */
 
 let courseFileReports = [];
+let dbCourseCatalog = [];
 
 const REGULATION_LABELS = {
   old: 'اللائحة القديمة',
@@ -249,6 +250,77 @@ function uniqueCourses(courses) {
   return Array.from(new Map(courses.map((c) => [c.code, c])).values()).sort((a, b) => a.code.localeCompare(b.code));
 }
 
+function normalizeCourseItem(course) {
+  const code = String(course?.code || '').trim().toUpperCase();
+  if (!code) return null;
+  return {
+    code,
+    name: String(course?.name || '').trim() || code,
+    program: String(course?.program || '').trim(),
+  };
+}
+
+function mergeWithDbCourses(courses) {
+  const base = Array.isArray(courses) ? courses : [];
+  return uniqueCourses([...base, ...dbCourseCatalog]);
+}
+
+async function loadDbCourseCatalog() {
+  console.log("start loading courses");
+  currentUser = currentUser || loadFromStorage(STORAGE_KEYS.currentUser, null);
+
+
+  if (!currentUser || currentUser?.permissions?.courses?.view !== true) {
+    dbCourseCatalog = [];
+    console.log("current user: ", currentUser);
+    console.log("currentUser.permissions?.courses?.view: ", currentUser?.permissions?.courses?.view);
+    console.log("User does not have permission to view courses. Skipping load.");
+    return;
+  }
+  try {
+    console.log("Fetching courses from backend");
+    const response = await fetch('/api/courses', { credentials: 'include' });
+    if (!response.ok) {
+      dbCourseCatalog = [];
+      console.log("Failed to fetch courses from backend.");
+      return;
+    }
+    const payload = await response.json().catch(() => ({}));
+    console.log('Received courses from backend:', payload);
+    dbCourseCatalog = (payload.courses || []).map(normalizeCourseItem).filter(Boolean);
+    console.log('Loaded DB courses:', {
+      count: dbCourseCatalog.length,
+      courses: dbCourseCatalog,
+    });
+    syncCourseDropdowns();
+    syncCourseViewFilters();
+    renderCFTable();
+  } catch (error) {
+    console.error('loadDbCourseCatalog:', error);
+    dbCourseCatalog = [];
+  }
+}
+
+function getAllowedCourseCodes() {
+  if (currentUser?.role === 'main_admin' || currentUser?.roleKey === 'main_admin') {
+    return null;
+  }
+  const allowed = currentUser?.permissions?.courseReports?.allowedCourseCodes;
+  if (!Array.isArray(allowed) || allowed.length === 0) return [];
+  return allowed.map((code) => String(code || '').trim().toUpperCase()).filter(Boolean);
+}
+
+function canAccessCourseCodeForCurrentUser(code) {
+  const allowed = getAllowedCourseCodes();
+  if (allowed === null) return true;
+  if (!allowed.length) return false;
+  return allowed.includes(String(code || '').trim().toUpperCase());
+}
+
+function filterCoursesForCurrentUser(courses) {
+  return (courses || []).filter((course) => canAccessCourseCodeForCurrentUser(course.code));
+}
+
 function flattenCourses(regulationKey, programKey = '') {
   const reg = COURSE_REGULATIONS[regulationKey];
   if (!reg) return [];
@@ -274,16 +346,12 @@ const COURSE_CODES = uniqueCourses([
 ]);
 
 const CF_DOCS = [
-  'كود المقرر',
-  'تاريخ التقرير',
-  'اسم أستاذ المقرر',
   'توصيف المقرر',
   'تقرير المقرر',
   'البلو برنت',
   'إحصائيات النتائج',
   'نتائج استبيان المقرر',
   'نموذج الامتحان النهائي التحريري',
-  'تسليم نموذج الامتحان التعويضي',
   'نموذج إجابة الامتحان النهائي التحريري',
   'نموذج الامتحان النهائي العملي',
   'نموذج إجابة الامتحان النهائي العملي',
@@ -326,14 +394,14 @@ function populateProgramDropdown(selectId, regulationKey, includeAll = true) {
 function getSelectedFormCourses() {
   const regulation = document.getElementById('cf-list')?.value || 'new';
   const program = document.getElementById('cf-program')?.value || '';
-  return flattenCourses(regulation, program);
+  return filterCoursesForCurrentUser(mergeWithDbCourses(flattenCourses(regulation, program)));
 }
 
 function buildCourseCodeDropdown(targetId = 'cf-code', includeAll = false, courses = null) {
   const sel = document.getElementById(targetId);
   if (!sel) return;
   const current = sel.value;
-  const sourceCourses = courses || getSelectedFormCourses();
+  const sourceCourses = filterCoursesForCurrentUser(courses || getSelectedFormCourses());
   sel.innerHTML = includeAll ? '<option value="">All</option>' : '<option value="">-- اختر المقرر --</option>';
   sourceCourses.forEach((c) => {
     const opt = document.createElement('option');
@@ -370,7 +438,7 @@ function syncCourseViewFilters() {
     ...flattenCourses('old'),
     ...flattenCourses('new'),
   ]);
-  buildCourseCodeDropdown('filter-course', scope !== 'single', courses);
+  buildCourseCodeDropdown('filter-course', scope !== 'single', filterCoursesForCurrentUser(mergeWithDbCourses(courses)));
   updateCourseViewMode();
 }
 
@@ -476,6 +544,11 @@ function detectProgramFromCourse(regulation, code) {
 }
 
 async function saveCourseFile() {
+  if (currentUser?.permissions?.courseReports?.create !== true) {
+    showToast('لا تملك صلاحية إنشاء تقارير ملفات المقررات', 'error');
+    return;
+  }
+
   const regulation = document.getElementById('cf-list')?.value || '';
   const code = document.getElementById('cf-code')?.value?.trim() || '';
   const name = document.getElementById('cf-name')?.value?.trim() || '';
@@ -483,6 +556,11 @@ async function saveCourseFile() {
 
   if (!regulation || !code || !name || !date) {
     showToast('يرجى استكمال البيانات الأساسية أولاً', 'error');
+    return;
+  }
+
+  if (!canAccessCourseCodeForCurrentUser(code)) {
+    showToast('المقرر المحدد خارج نطاق الصلاحيات الممنوحة لهذا الدور', 'error');
     return;
   }
 
@@ -509,10 +587,9 @@ async function saveCourseFile() {
 
   const canSync =
     currentUser &&
-    currentUser.role !== 'viewer' &&
-    (currentUser.email === 'admin@must.edu.eg' ||
-      currentUser.role === 'admin' ||
-      currentUser.role === 'main_admin');
+    currentUser.permissions &&
+    currentUser.permissions.courseReports &&
+    currentUser.permissions.courseReports.create === true;
 
   if (canSync) {
     try {
@@ -572,7 +649,11 @@ function getLoadedCourseReports() {
   if (typeof loadFromStorage === 'function' && typeof STORAGE_KEYS !== 'undefined') {
     courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
   }
-  return Array.isArray(courseFileReports) ? courseFileReports : [];
+  const reports = Array.isArray(courseFileReports) ? courseFileReports : [];
+  const allowedCodes = getAllowedCourseCodes();
+  if (allowedCodes === null) return reports;
+  if (!allowedCodes.length) return [];
+  return reports.filter((report) => allowedCodes.includes(String(report?.code || '').trim().toUpperCase()));
 }
 
 function getFilteredCourseReports({ latestOnly = true } = {}) {
@@ -582,8 +663,10 @@ function getFilteredCourseReports({ latestOnly = true } = {}) {
   const program = document.getElementById('filter-program')?.value || '';
   const scope = document.getElementById('filter-course-scope')?.value || 'all';
   const courseCode = scope === 'single' ? (document.getElementById('filter-course')?.value || '') : '';
+  const allowedCodes = getAllowedCourseCodes();
 
   let data = reports.filter((r) => {
+    if (allowedCodes !== null && allowedCodes.length && !canAccessCourseCodeForCurrentUser(r.code)) return false;
     if (semester && r.semester !== semester) return false;
     if (regulation && r.list !== regulation) return false;
     if (program && r.program !== program) return false;
@@ -1053,6 +1136,8 @@ function initCourseFileModule() {
   syncCourseViewFilters();
   updateCourseViewMode();
   renderCFTable();
+  console.log("loading courses");
+  loadDbCourseCatalog();
 }
 
 document.addEventListener('DOMContentLoaded', initCourseFileModule);

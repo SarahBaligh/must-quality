@@ -1,0 +1,22 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: must-quality-app
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      VIRTUAL_HOST: must.hazemgamal.com
+      LETSENCRYPT_HOST: must.hazemgamal.com
+      SESSION_SECRET: ${SESSION_SECRET:-must-quality-change-in-prod}
+      GMAIL_USER: qualitymust0@gmail.com
+      GMAIL_APP_PASSWORD: rdnh rwmm mrih hjab
+      SMTP_FROM: "MUST Quality <qualitymust0@gmail.com>"
+      DEV_OTP: "0"
+    network_mode: "bridge"
+    volumes:
+      - ./backend/data:/app/backend/data
+    restart: unless-stopped

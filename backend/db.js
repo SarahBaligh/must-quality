@@ -2,6 +2,35 @@ const fs = require("fs");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const bcrypt = require("bcryptjs");
+const {
+  DEFAULT_ROLE_DEFINITIONS,
+  normalizePermissions,
+  normalizeRoleKey,
+  parseJson,
+  isMainAdmin,
+} = require("./rbac");
+
+function fullPermissions() {
+  return {
+    dashboard: { view: true, manageUsers: true, manageRoles: true },
+    courses: { view: true, create: true, update: true, delete: true },
+    courseReports: {
+      view: true,
+      create: true,
+      update: true,
+      delete: true,
+      allowedCourseCodes: [],
+    },
+    qualityReports: {
+      view: true,
+      create: true,
+      update: true,
+      delete: true,
+      allowedStandardKeys: [],
+    },
+    forms: { view: true, upload: true, delete: true },
+  };
+}
 
 const dataDir = path.join(__dirname, "data");
 const sessionsDir = path.join(dataDir, "sessions");
@@ -25,8 +54,19 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password TEXT NOT NULL,
   role TEXT NOT NULL,
+  role_id INTEGER,
   is_active INTEGER NOT NULL DEFAULT 1,
   permissions TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (role_id) REFERENCES roles(id)
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role_key TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  permissions TEXT NOT NULL,
+  is_system INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -85,12 +125,54 @@ function migrateIfNeeded() {
     if (uc.length && !uc.includes("permissions")) {
       db.exec("ALTER TABLE users ADD COLUMN permissions TEXT");
     }
+    if (uc.length && !uc.includes("role_id")) {
+      db.exec("ALTER TABLE users ADD COLUMN role_id INTEGER");
+    }
   } catch (e) {
     console.warn("DB migrate users:", e.message);
   }
 }
 
+function ensureDefaultRoles() {
+  const getByKey = db.prepare("SELECT id FROM roles WHERE role_key = ?");
+  const insertRole = db.prepare(
+    "INSERT INTO roles (role_key, name, permissions, is_system) VALUES (?, ?, ?, ?)",
+  );
+
+  DEFAULT_ROLE_DEFINITIONS.forEach((def) => {
+    const existing = getByKey.get(def.key);
+    const perms = JSON.stringify(normalizePermissions(def.permissions));
+    if (!existing) {
+      insertRole.run(def.key, def.name, perms, def.isSystem ? 1 : 0);
+      return;
+    }
+    db.prepare("UPDATE roles SET name = ?, permissions = ?, is_system = 1 WHERE id = ?").run(
+      def.name,
+      perms,
+      existing.id,
+    );
+  });
+
+  const rows = db
+    .prepare("SELECT id, role, role_id FROM users ORDER BY id ASC")
+    .all();
+  const roleIdByKey = Object.fromEntries(
+    db
+      .prepare("SELECT id, role_key FROM roles")
+      .all()
+      .map((r) => [r.role_key, r.id]),
+  );
+  rows.forEach((u) => {
+    const key = normalizeRoleKey(u.role) || "viewer";
+    const nextRoleId = roleIdByKey[key] || roleIdByKey.viewer;
+    if (nextRoleId && u.role_id !== nextRoleId) {
+      db.prepare("UPDATE users SET role_id = ? WHERE id = ?").run(nextRoleId, u.id);
+    }
+  });
+}
+
 migrateIfNeeded();
+ensureDefaultRoles();
 
 function seedUsersIfEmpty() {
   const { count } = db.prepare("SELECT COUNT(*) AS count FROM users").get();
@@ -98,7 +180,13 @@ function seedUsersIfEmpty() {
 
   const hash = (p) => bcrypt.hashSync(p, 10);
   const ins = db.prepare(
-    "INSERT INTO users (name, email, password, role, is_active, permissions) VALUES (?, ?, ?, ?, 1, ?)",
+    "INSERT INTO users (name, email, password, role, role_id, is_active, permissions) VALUES (?, ?, ?, ?, ?, 1, ?)",
+  );
+  const roleIdByKey = Object.fromEntries(
+    db
+      .prepare("SELECT id, role_key FROM roles")
+      .all()
+      .map((r) => [r.role_key, r.id]),
   );
 
   ins.run(
@@ -106,8 +194,9 @@ function seedUsersIfEmpty() {
     "admin@must.edu.eg",
     hash("admin1234"),
     "main_admin",
+    roleIdByKey.main_admin,
     JSON.stringify({
-      reportAccess: "courseAndQuality",
+      source: "role:main_admin",
     }),
   );
   ins.run(
@@ -115,14 +204,16 @@ function seedUsersIfEmpty() {
     "admin@must.edu",
     hash("admin1234"),
     "admin",
-    JSON.stringify({ reportAccess: "courseAndQuality" }),
+    roleIdByKey.admin,
+    JSON.stringify({ source: "role:admin" }),
   );
   ins.run(
     "مشاهد",
     "viewer@must.edu",
     hash("viewer1234"),
     "viewer",
-    JSON.stringify({ reportAccess: "courseAndQuality" }),
+    roleIdByKey.viewer,
+    JSON.stringify({ source: "role:viewer" }),
   );
 }
 
@@ -208,7 +299,7 @@ db.deleteForm = function deleteForm(id) {
   if (row.file_path && fs.existsSync(row.file_path)) {
     try {
       fs.unlinkSync(row.file_path);
-    } catch (_) {}
+    } catch (_) { }
   }
   db.prepare("DELETE FROM forms WHERE id = ?").run(id);
   return { success: true };
@@ -220,23 +311,161 @@ db.getForms = function getForms() {
     .all();
 };
 
-db.updateUserPermissions = function updateUserPermissions(userId, permissions) {
-  const u = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
-  if (!u) return { success: false, error: "المستخدم غير موجود" };
-  const json = JSON.stringify(permissions || {});
-  db.prepare("UPDATE users SET permissions = ? WHERE id = ?").run(json, userId);
-  const row = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+db.getRoles = function getRoles() {
+  return db
+    .prepare(
+      "SELECT id, role_key, name, permissions, is_system, created_at FROM roles ORDER BY is_system DESC, id ASC",
+    )
+    .all()
+    .map((r) => ({
+      id: r.id,
+      key: r.role_key,
+      name: r.name,
+      permissions: isMainAdmin({ role: r.role_key })
+        ? fullPermissions()
+        : normalizePermissions(parseJson(r.permissions, {})),
+      isSystem: r.is_system === 1,
+      created_at: r.created_at,
+    }));
+};
+
+db.getRoleById = function getRoleById(roleId) {
+  const row = db
+    .prepare("SELECT id, role_key, name, permissions, is_system, created_at FROM roles WHERE id = ?")
+    .get(roleId);
+  if (!row) return null;
   return {
-    success: true,
-    user: {
+    id: row.id,
+    key: row.role_key,
+    name: row.name,
+    permissions: isMainAdmin({ role: row.role_key })
+      ? fullPermissions()
+      : normalizePermissions(parseJson(row.permissions, {})),
+    isSystem: row.is_system === 1,
+    created_at: row.created_at,
+  };
+};
+
+db.createRole = function createRole(name, key, permissions) {
+  const normalizedKey = normalizeRoleKey(key);
+  if (!normalizedKey)
+    return { success: false, error: "مفتاح الدور غير صالح" };
+  if (["main_admin", "admin", "viewer"].includes(normalizedKey)) {
+    return { success: false, error: "هذا المفتاح محجوز للأدوار الأساسية" };
+  }
+  const exists = db
+    .prepare("SELECT id FROM roles WHERE role_key = ?")
+    .get(normalizedKey);
+  if (exists) return { success: false, error: "مفتاح الدور مستخدم بالفعل" };
+
+  const info = db
+    .prepare(
+      "INSERT INTO roles (role_key, name, permissions, is_system) VALUES (?, ?, ?, 0)",
+    )
+    .run(normalizedKey, name, JSON.stringify(normalizePermissions(permissions)));
+  return { success: true, role: db.getRoleById(info.lastInsertRowid) };
+};
+
+db.updateRole = function updateRole(roleId, payload) {
+  const current = db
+    .prepare("SELECT id, role_key, is_system FROM roles WHERE id = ?")
+    .get(roleId);
+  if (!current) return { success: false, error: "الدور غير موجود" };
+  if (current.is_system === 1) {
+    return { success: false, error: "لا يمكن تعديل الأدوار الأساسية" };
+  }
+  const nextName = String(payload?.name || "").trim();
+  const nextKey = normalizeRoleKey(payload?.key || current.role_key);
+  if (!nextName || !nextKey)
+    return { success: false, error: "بيانات الدور غير صالحة" };
+
+  const duplicate = db
+    .prepare("SELECT id FROM roles WHERE role_key = ? AND id <> ?")
+    .get(nextKey, roleId);
+  if (duplicate) return { success: false, error: "مفتاح الدور مستخدم بالفعل" };
+
+  db.prepare("UPDATE roles SET role_key = ?, name = ?, permissions = ? WHERE id = ?").run(
+    nextKey,
+    nextName,
+    JSON.stringify(normalizePermissions(payload?.permissions)),
+    roleId,
+  );
+  db.prepare("UPDATE users SET role = ? WHERE role_id = ?").run(nextKey, roleId);
+  return { success: true, role: db.getRoleById(roleId) };
+};
+
+db.deleteRole = function deleteRole(roleId) {
+  const role = db
+    .prepare("SELECT id, role_key, is_system FROM roles WHERE id = ?")
+    .get(roleId);
+  if (!role) return { success: false, error: "الدور غير موجود" };
+  if (role.is_system === 1)
+    return { success: false, error: "لا يمكن حذف الأدوار الأساسية" };
+  const inUse = db
+    .prepare("SELECT COUNT(*) AS count FROM users WHERE role_id = ?")
+    .get(roleId);
+  if (inUse.count > 0)
+    return { success: false, error: "لا يمكن حذف الدور لأنه مستخدم من بعض الحسابات" };
+  db.prepare("DELETE FROM roles WHERE id = ?").run(roleId);
+  return { success: true };
+};
+
+db.updateUserRole = function updateUserRole(userId, roleId) {
+  const role = db
+    .prepare("SELECT id, role_key FROM roles WHERE id = ?")
+    .get(roleId);
+  if (!role) return { success: false, error: "الدور غير موجود" };
+  const user = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
+  if (!user) return { success: false, error: "المستخدم غير موجود" };
+  db.prepare("UPDATE users SET role_id = ?, role = ? WHERE id = ?").run(
+    role.id,
+    role.role_key,
+    userId,
+  );
+  return { success: true };
+};
+
+db.getUserWithRole = function getUserWithRole(userId) {
+  const row = db
+    .prepare(
+      "SELECT u.id, u.name, u.email, u.role, u.role_id, u.is_active, u.created_at, r.role_key, r.name AS role_name, r.permissions AS role_permissions FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ?",
+    )
+    .get(userId);
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role_key || row.role || "viewer",
+    roleId: row.role_id,
+    roleName: row.role_name,
+    isActive: row.is_active !== 0,
+    permissions: isMainAdmin({ role: row.role_key || row.role })
+      ? fullPermissions()
+      : normalizePermissions(parseJson(row.role_permissions, {})),
+    created_at: row.created_at,
+  };
+};
+
+db.getUsersWithRoles = function getUsersWithRoles() {
+  return db
+    .prepare(
+      "SELECT u.id, u.name, u.email, u.role, u.role_id, u.is_active, u.created_at, r.role_key, r.name AS role_name, r.permissions AS role_permissions FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.id ASC",
+    )
+    .all()
+    .map((row) => ({
       id: row.id,
       name: row.name,
       email: row.email,
-      role: row.role,
+      role: row.role_key || row.role || "viewer",
+      roleId: row.role_id,
+      roleName: row.role_name,
       isActive: row.is_active !== 0,
-      permissions: row.permissions ? JSON.parse(row.permissions) : {},
-    },
-  };
+      permissions: isMainAdmin({ role: row.role_key || row.role })
+        ? fullPermissions()
+        : normalizePermissions(parseJson(row.role_permissions, {})),
+      created_at: row.created_at,
+    }));
 };
 
 module.exports = db;

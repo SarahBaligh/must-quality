@@ -92,13 +92,20 @@ function saveFiles(files) {
 let currentPage = 1;
 let displayedFiles = [];
 
-// Check if user is admin
-function originalIsUserAdmin() {
-  return (
-    typeof currentUser !== "undefined" &&
-    currentUser &&
-    currentUser.role === "admin"
-  );
+function canViewForms() {
+  return !!currentUser?.permissions?.forms?.view;
+}
+
+function canUploadForms() {
+  return !!currentUser?.permissions?.forms?.upload;
+}
+
+function canDeleteForms() {
+  return !!currentUser?.permissions?.forms?.delete;
+}
+
+function canManageForms() {
+  return canUploadForms() || canDeleteForms();
 }
 
 // Render files with pagination
@@ -142,7 +149,8 @@ function renderFiles(page = 1, append = false) {
 
 // Create file card HTML
 function createFileCard(file) {
-  const isAdmin = isUserAdmin();
+  const canUpload = canUploadForms();
+  const canDelete = canDeleteForms();
   const card = document.createElement("div");
   card.className = "file-card";
   card.dataset.id = file.id;
@@ -159,14 +167,16 @@ function createFileCard(file) {
     </div>
     <div class="file-actions">
       <a href="${file.downloadUrl}" class="btn-download" download>📥 Download Word</a>
-      ${
-        isAdmin
-          ? `
+      ${canUpload
+      ? `
         <button class="btn-edit-file" onclick="editFile(${file.id})">✏️ Edit</button>
-        <button class="btn-delete-file" onclick="deleteFile(${file.id})">🗑️ Delete</button>
       `
-          : ""
-      }
+      : ""
+    }
+      ${canDelete
+      ? `<button class="btn-delete-file" onclick="deleteFile(${file.id})">🗑️ Delete</button>`
+      : ""
+    }
     </div>
   `;
 
@@ -208,23 +218,31 @@ function viewMore() {
 
 // Show admin controls only for admin
 function updateAdminControls() {
-  const isAdmin = isUserAdmin();
+  const canManage = canManageForms();
   const adminSection = document.getElementById("admin-add-form");
   const editButtons = document.querySelectorAll(
     ".btn-edit-file, .btn-delete-file",
   );
 
   if (adminSection) {
-    adminSection.style.display = isAdmin ? "block" : "none";
+    adminSection.style.display = canUploadForms() ? "block" : "none";
   }
 
   editButtons.forEach((btn) => {
-    btn.style.display = isAdmin ? "inline-block" : "none";
+    const isDelete = btn.classList.contains("btn-delete-file");
+    const isEdit = btn.classList.contains("btn-edit-file");
+    btn.style.display = (isEdit ? canUploadForms() : isDelete ? canDeleteForms() : canManage)
+      ? "inline-block"
+      : "none";
   });
 }
 
 // Add new file (admin only)
 function addNewFile() {
+  if (!canUploadForms()) {
+    showToast("لا تملك صلاحية إضافة الملفات", "error");
+    return;
+  }
   const name = document.getElementById("new-file-name").value.trim();
   const size = document.getElementById("new-file-size").value.trim();
   const date = document.getElementById("new-file-date").value.trim();
@@ -262,6 +280,10 @@ function addNewFile() {
 
 // Edit file (admin only)
 function editFile(id) {
+  if (!canUploadForms()) {
+    showToast("لا تملك صلاحية تعديل الملفات", "error");
+    return;
+  }
   const files = getFiles();
   const file = files.find((f) => f.id === id);
   if (!file) return;
@@ -286,6 +308,10 @@ function editFile(id) {
 
 // Delete file (admin only)
 function deleteFile(id) {
+  if (!canDeleteForms()) {
+    showToast("لا تملك صلاحية حذف الملفات", "error");
+    return;
+  }
   if (!confirm("Are you sure you want to delete this file?")) return;
 
   let files = getFiles();
@@ -314,53 +340,23 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-// Admin testing toggle
-let isTestAdmin = false;
-
 function initAdminToggle() {
-  // Create toggle button if not exists
-  let toggleBtn = document.getElementById("admin-toggle-btn");
-  if (!toggleBtn) {
-    const container = document.querySelector(".form-container");
-    if (container) {
-      const toggleWrapper = document.createElement("div");
-      toggleWrapper.className = "admin-toggle-wrapper";
-      toggleWrapper.innerHTML = `
-        <button id="admin-toggle-btn" class="btn-admin-toggle" onclick="toggleAdminMode()">
-          🔧 Login as Admin (Test)
-        </button>
-      `;
-      container.insertBefore(toggleWrapper, container.firstChild);
-    }
-  }
-  updateToggleButton();
+  updateAdminControls();
 }
 
 function toggleAdminMode() {
-  isTestAdmin = !isTestAdmin;
-  updateToggleButton();
-  updateAdminControls();
-  renderFiles(currentPage, false);
   showToast(
-    isTestAdmin ? "Admin mode enabled" : "Admin mode disabled",
-    "success",
+    "وضع الاختبار معطّل. التحكم يعتمد على صلاحيات الحساب الحالي.",
+    "error",
   );
 }
 
 function updateToggleButton() {
-  const btn = document.getElementById("admin-toggle-btn");
-  if (btn) {
-    btn.textContent = isTestAdmin
-      ? "🔧 Logout Admin (Test)"
-      : "🔧 Login as Admin (Test)";
-    btn.classList.toggle("active", isTestAdmin);
-  }
+  return;
 }
 
-// Override isUserAdmin to include test mode
-
 function isUserAdmin() {
-  return  isTestAdmin|| originalIsUserAdmin();
+  return canManageForms();
 }
 
 // Expose functions globally

@@ -4,6 +4,19 @@
 
 let currentUser = null;
 
+function getRoleLabel(user) {
+  if (!user) return "ضيف";
+  if (user.roleName) return user.roleName;
+  if (user.role === "main_admin") return "مدير عام";
+  if (user.role === "admin") return "مدير";
+  if (user.role === "viewer") return "مشاهد";
+  return user.role || "مستخدم";
+}
+
+function hasPermission(moduleName, action) {
+  return !!currentUser?.permissions?.[moduleName]?.[action];
+}
+
 /* ---- Helpers ---- */
 const STORAGE_KEYS = {
   users: "must_quality_users",
@@ -23,6 +36,14 @@ function loadFromStorage(key, fallback) {
 
 function saveToStorage(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
+}
+
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function isMustEmail(email) {
+  return normalizeEmail(email).endsWith("@must.edu.eg");
 }
 
 function getUsers() {
@@ -57,24 +78,52 @@ async function loadAllReports() {
     updateStatCount();
     return;
   }
+  const allowedCourseCodes = Array.isArray(currentUser?.permissions?.courseReports?.allowedCourseCodes)
+    ? currentUser.permissions.courseReports.allowedCourseCodes
+      .map((code) => String(code || '').trim().toUpperCase())
+      .filter(Boolean)
+    : [];
+  const isMainAdmin = currentUser?.role === "main_admin" || currentUser?.roleKey === "main_admin";
+  const filterCourseReports = (reports) => {
+    if (isMainAdmin) return reports;
+    if (!allowedCourseCodes.length) return [];
+    return (reports || []).filter((report) =>
+      allowedCourseCodes.includes(String(report?.code || '').trim().toUpperCase()),
+    );
+  };
+  const allowedQualityStandardKeys = Array.isArray(currentUser?.permissions?.qualityReports?.allowedStandardKeys)
+    ? currentUser.permissions.qualityReports.allowedStandardKeys
+      .map((value) => String(value || '').trim().toLowerCase())
+      .filter(Boolean)
+    : [];
+  const filterQualityReports = (reports) => {
+    if (isMainAdmin) return reports;
+    if (!allowedQualityStandardKeys.length) return [];
+    return (reports || []).filter((report) => {
+      const type = String(report?.type || report?.accreditationType || '').trim().toLowerCase();
+      const number = Number(report?.standardNumber ?? (Number(report?.standardIndex) + 1));
+      const key = type && Number.isFinite(number) && number > 0 ? `${type}:${number}` : '';
+      return key && allowedQualityStandardKeys.includes(key);
+    });
+  };
   try {
     const [cfRes, qsRes] = await Promise.all([
       fetch("/api/course-file", { credentials: "include" }),
       fetch("/api/quality-standards", { credentials: "include" }),
     ]);
     if (cfRes.ok) {
-      courseFileReports = await cfRes.json();
+      courseFileReports = filterCourseReports(await cfRes.json());
     } else if (cfRes.status === 403) {
       courseFileReports = [];
     } else {
-      courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
+      courseFileReports = filterCourseReports(loadFromStorage(STORAGE_KEYS.courseReports, []));
     }
     if (qsRes.ok) {
-      qualityStandardsReports = await qsRes.json();
+      qualityStandardsReports = filterQualityReports(await qsRes.json());
     } else if (qsRes.status === 403) {
       qualityStandardsReports = [];
     } else {
-      qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
+      qualityStandardsReports = filterQualityReports(loadFromStorage(STORAGE_KEYS.qualityReports, []));
     }
     if (typeof saveToStorage === "function") {
       saveToStorage(STORAGE_KEYS.courseReports, courseFileReports);
@@ -82,8 +131,8 @@ async function loadAllReports() {
     }
   } catch (err) {
     console.error("loadAllReports:", err);
-    courseFileReports = loadFromStorage(STORAGE_KEYS.courseReports, []);
-    qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
+    courseFileReports = filterCourseReports(loadFromStorage(STORAGE_KEYS.courseReports, []));
+    qualityStandardsReports = filterQualityReports(loadFromStorage(STORAGE_KEYS.qualityReports, []));
   }
   updateStatCount();
 }
@@ -193,12 +242,16 @@ async function doSignup() {
   }
 
   const name = nameEl.value.trim();
-  const email = emailEl.value.trim();
+  const email = normalizeEmail(emailEl.value);
   const pass = passEl.value;
   const pass2 = pass2El.value;
 
   if (!name || !email || !pass || !pass2) {
     showToast("يرجى ملء جميع الحقول", "error");
+    return;
+  }
+  if (!isMustEmail(email)) {
+    showToast("يُسمح بالتسجيل فقط باستخدام بريد الجامعة @must.edu.eg", "error");
     return;
   }
   if (pass.length < 8) {
@@ -232,33 +285,33 @@ async function doSignup() {
     document.getElementById("signup-email").readOnly = true;
 
     // Store email for verification
-    window.pendingSignupEmail = email;
+    window.pendingSignupEmail = normalizeEmail(email);
 
     if (data.previewUrl) {
       showToast(
         (data.message || "تم إنشاء رسالة التحقق (تطوير)") +
-          "\n" +
-          data.previewUrl +
-          "\n" +
-          (data.roleMessage || ""),
+        "\n" +
+        data.previewUrl +
+        "\n" +
+        (data.roleMessage || ""),
         "success",
       );
       try {
         window.open(data.previewUrl, "_blank", "noopener,noreferrer");
-      } catch (_) {}
+      } catch (_) { }
     } else if (data.devOtp) {
       showToast(
         "تعذر إرسال البريد (لا إعداد Gmail ولا خدمة الاختبار). كود التجربة: " +
-          data.devOtp +
-          "\nللإرسال الحقيقي إلى Gmail: أنشئ backend/.env مع GMAIL_USER وGMAIL_APP_PASSWORD" +
-          (data.roleMessage ? "\n" + data.roleMessage : ""),
+        data.devOtp +
+        "\nللإرسال الحقيقي إلى Gmail: أنشئ backend/.env مع GMAIL_USER وGMAIL_APP_PASSWORD" +
+        (data.roleMessage ? "\n" + data.roleMessage : ""),
         "error",
       );
     } else {
       showToast(
         (data.message || "تم إرسال كود التحقق إلى بريدك الإلكتروني") +
-          "\n" +
-          (data.roleMessage || ""),
+        "\n" +
+        (data.roleMessage || ""),
         "success",
       );
     }
@@ -352,12 +405,12 @@ async function resendSignupOTP() {
       );
       try {
         window.open(data.previewUrl, "_blank", "noopener,noreferrer");
-      } catch (_) {}
+      } catch (_) { }
     } else if (data.devOtp) {
       showToast(
         "تعذر الإرسال. كود التجربة: " +
-          data.devOtp +
-          "\nأضف GMAIL_USER وGMAIL_APP_PASSWORD في backend/.env",
+        data.devOtp +
+        "\nأضف GMAIL_USER وGMAIL_APP_PASSWORD في backend/.env",
         "error",
       );
     } else {
@@ -373,7 +426,7 @@ async function resendSignupOTP() {
 async function doLogout() {
   try {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-  } catch (_) {}
+  } catch (_) { }
   localStorage.removeItem(STORAGE_KEYS.currentUser);
   currentUser = null;
   courseFileReports = [];
@@ -399,16 +452,9 @@ function updateNavAuth() {
 
   if (currentUser) {
     closeAuthModal(null);
-    // Always treat admin@must.edu.eg as main_admin
-    let effectiveRole = currentUser.role;
-    if (currentUser.email === "admin@must.edu.eg") effectiveRole = "main_admin";
-    const roleLabel =
-      effectiveRole === "main_admin"
-        ? "مدير عام"
-        : effectiveRole === "admin"
-          ? "مدير"
-          : "مشاهد";
-    const isAdmin = effectiveRole === "admin" || effectiveRole === "main_admin";
+    const effectiveRole = currentUser.role || "viewer";
+    const roleLabel = getRoleLabel(currentUser);
+    const isAdmin = hasPermission("dashboard", "view");
 
     // Show/hide admin dashboard link based on role
     if (adminDashboardLink) {
@@ -425,9 +471,6 @@ function updateNavAuth() {
         <a href="#page-admin-dashboard" class="auth-dashboard-link" id="adminDashboardLink" style="display:${isAdmin ? "inline-flex" : "none"}">Dashboard</a>
         <a href="#page-user-profile" class="auth-profile-link" id="userProfileLink">Profile</a>
         <div class="auth-user-chip">
-          <span class="auth-user-name">${currentUser.name}</span>
-          <span class="role-chip role-${effectiveRole}">${roleLabel}</span>
-        </div>
         <button class="auth-logout-btn" id="siteLogoutBtn" type="button" onclick="doLogout()">Logout</button>
       `;
     }
@@ -478,14 +521,8 @@ function updateNavAuth() {
 /* ---- Home section visibility ---- */
 function updateHomeSections() {
   const loggedIn = !!currentUser;
-  let effectiveRole =
-    currentUser && currentUser.email === "admin@must.edu.eg"
-      ? "main_admin"
-      : currentUser
-        ? currentUser.role
-        : null;
-  const isAdmin = effectiveRole === "admin" || effectiveRole === "main_admin";
-  const isViewer = effectiveRole === "viewer";
+  const isAdmin = hasPermission("dashboard", "view");
+  const isViewer = loggedIn && !isAdmin;
 
   const membersEl = document.getElementById("home-members-section");
   const cardsEl = document.getElementById("home-cards-section");
@@ -523,7 +560,10 @@ function updateHomeSections() {
 function applyViewerMode(pageId) {
   const page = document.getElementById(pageId);
   if (!page) return;
-  const isViewer = currentUser && currentUser.role === "viewer";
+  const isLocked =
+    (pageId === "page-course-file" && !hasPermission("courseReports", "create")) ||
+    (pageId === "page-quality-standards" &&
+      !hasPermission("qualityReports", "create"));
   const inputs = page.querySelectorAll(
     "input, select, textarea, button.btn-primary, button.btn-outline",
   );
@@ -534,51 +574,33 @@ function applyViewerMode(pageId) {
       el.textContent.includes("تصدير")
     )
       return;
-    el.disabled = isViewer;
-    if (isViewer) el.style.opacity = "0.5";
+    el.disabled = isLocked;
+    if (isLocked) el.style.opacity = "0.5";
     else {
       el.disabled = false;
       el.style.opacity = "";
     }
   });
   let notice = page.querySelector(".viewer-notice");
-  if (isViewer && !notice) {
+  if (isLocked && !notice) {
     notice = document.createElement("div");
     notice.className = "viewer-notice";
     notice.innerHTML = "وضع المشاهدة فقط — لا يمكنك تعديل أو حفظ البيانات";
     const header = page.querySelector(".page-header");
     if (header) header.insertAdjacentElement("afterend", notice);
-  } else if (!isViewer && notice) {
+  } else if (!isLocked && notice) {
     notice.remove();
   }
 }
 
-/* ---- Viewer report access (permissions.reportAccess) ---- */
-function effectiveReportAccess() {
-  if (!currentUser) return "courseAndQuality";
-  const p = currentUser.permissions && currentUser.permissions.reportAccess;
-  if (p === "qualityStandardsOnly") return "qualityStandardsOnly";
-  if (p === "courseReportsOnly") return "courseReportsOnly";
-  return "courseAndQuality";
-}
-
 function canAccessCourseReportsForNav() {
-  if (!currentUser) return true;
-  const r =
-    currentUser.email === "admin@must.edu.eg" ? "main_admin" : currentUser.role;
-  if (r === "admin" || r === "main_admin") return true;
-  const a = effectiveReportAccess();
-  return a === "courseAndQuality" || a === "courseReportsOnly";
+  if (!currentUser) return false;
+  return hasPermission("courseReports", "view");
 }
 
 function canAccessQualityReportsForNav() {
-  if (!currentUser) return true;
-  const r =
-    currentUser.email === "admin@must.edu.eg" ? "main_admin" : currentUser.role;
-  if (r === "admin" || r === "main_admin") return true;
-  const a = effectiveReportAccess();
-  if (a === "courseReportsOnly") return false;
-  return true;
+  if (!currentUser) return false;
+  return hasPermission("qualityReports", "view");
 }
 
 function applyNavbarReportAccessVisibility() {
@@ -637,11 +659,6 @@ function applyViewReportsTabsForPermissions() {
 
 /* ---- Role-based nav link visibility ---- */
 function updateNavLinks() {
-  let role = currentUser
-    ? currentUser.email === "admin@must.edu.eg"
-      ? "main_admin"
-      : currentUser.role
-    : "guest";
   const adminItem = document.getElementById("nav-admin-dashboard");
   const courseItem = document.getElementById("nav-course");
   const qualityItem = document.getElementById("nav-quality");
@@ -654,21 +671,26 @@ function updateNavLinks() {
     if (el) el.style.display = "none";
   };
 
-  if (role === "admin") {
-    show(adminItem);
-    show(courseItem);
-    show(qualityItem);
-    show(reportsItem);
-  } else if (role === "viewer") {
-    hide(adminItem);
-    hide(courseItem);
-    hide(qualityItem);
-    show(reportsItem);
-  } else {
+  if (!currentUser) {
     hide(adminItem);
     hide(courseItem);
     hide(qualityItem);
     hide(reportsItem);
+  } else {
+    if (hasPermission("dashboard", "view")) show(adminItem);
+    else hide(adminItem);
+    if (hasPermission("courseReports", "create")) show(courseItem);
+    else hide(courseItem);
+    if (hasPermission("qualityReports", "create")) show(qualityItem);
+    else hide(qualityItem);
+    if (
+      hasPermission("courseReports", "view") ||
+      hasPermission("qualityReports", "view")
+    ) {
+      show(reportsItem);
+    } else {
+      hide(reportsItem);
+    }
   }
 
   applyNavbarReportAccessVisibility();
@@ -685,17 +707,40 @@ function setActiveNavBtn(el) {
 
 /* ---- Guard ---- */
 function guardedNav(page, el, requiredRole) {
-  let role = currentUser
-    ? currentUser.email === "admin@must.edu.eg"
-      ? "main_admin"
-      : currentUser.role
-    : "guest";
-  const h = { guest: 0, viewer: 1, admin: 2 };
-  if (h[role] < h[requiredRole]) {
+  if (!currentUser) {
     showToast("يرجى تسجيل الدخول للوصول إلى هذه الصفحة", "error");
     openAuthModal("login");
     return;
   }
+
+  if (requiredRole === "admin" && !hasPermission("dashboard", "view")) {
+    showToast("لا تملك صلاحية الوصول إلى هذه الصفحة", "error");
+    return;
+  }
+
+  if (page === "course-file" && !hasPermission("courseReports", "create")) {
+    showToast("لا تملك صلاحية إنشاء تقارير ملفات المقررات", "error");
+    return;
+  }
+
+  if (
+    page === "quality-standards" &&
+    !hasPermission("qualityReports", "create")
+  ) {
+    showToast("لا تملك صلاحية إنشاء تقارير معايير الجودة", "error");
+    return;
+  }
+
+  if (page === "view-reports") {
+    const canViewAny =
+      hasPermission("courseReports", "view") ||
+      hasPermission("qualityReports", "view");
+    if (!canViewAny) {
+      showToast("لا تملك صلاحية عرض التقارير", "error");
+      return;
+    }
+  }
+
   showPage(page);
   document
     .querySelectorAll(".app-nav-btn")
@@ -708,14 +753,12 @@ function guardedNav(page, el, requiredRole) {
       window.initAdminDashboard();
   }, 50);
 
-  // Hide access tab for non-admin users
   if (page === "admin-dashboard") {
     const accessTab = document.querySelector(
       'button[onclick*="admin-access-tab"]',
     );
     if (accessTab) {
-      accessTab.style.display =
-        role === "admin" || role === "main_admin" ? "" : "none";
+      accessTab.style.display = hasPermission("dashboard", "view") ? "" : "none";
     }
   }
 }

@@ -28,16 +28,35 @@
   height: 64px;
   max-width: 180px;
   transition: height 0.3s;
+  display: block;
+  transform: scale(1.1);
 }
+
+.must-logo-nav {
+  display: flex;
+  align-items: center;      /* يركز العناصر عموديًا في المنتصف */
+  gap: 12px;                /* مسافة بين اللوجو والاسم */
+  flex-direction: row;      /* يضمن إن العناصر تكون في صف واحد */
+}
+
+.must-logo-nav span {
+  font-family: 'Times New Roman', Times, serif;
+  text-align: center;
+  padding: 0;               /* شيل البادينج الزيادة */
+  margin: 0;                /* شيل المارجن الزيادة */
+  white-space: nowrap;      /* يمنع نزول النص لسطر جديد */
+  line-height: 1.2;         /* يضبط ارتفاع النص */
+}
+
 
 .nav-logo {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 6px 16px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transform: scale(1.1);
+  -webkit-transform: scale(1.1);
+  -moz-transform: scale(1.1);
+  -ms-transform: scale(1.1);
+  -o-transform: scale(1.1);
 }
 
 .nav-right-cluster {
@@ -257,6 +276,90 @@ body.menu-open {
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+.role-matrix-note {
+  margin-bottom: 0.75rem;
+  color: var(--gray);
+  font-size: 0.9rem;
+}
+
+.role-matrix-shell {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.role-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 1250px;
+}
+
+.role-matrix-table th,
+.role-matrix-table td {
+  border-bottom: 1px solid var(--border-light);
+  padding: 0.85rem;
+  vertical-align: top;
+  text-align: right;
+}
+
+.role-matrix-table thead th {
+  background: #f8fafb;
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.role-matrix-input,
+.role-matrix-textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.8rem;
+  font-family: "Cairo", sans-serif;
+  font-size: 0.92rem;
+  background: #fff;
+}
+
+.role-matrix-textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+
+.role-matrix-hint {
+  margin-top: 0.35rem;
+  color: var(--gray);
+  font-size: 0.78rem;
+}
+
+.role-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 0.4rem;
+}
+
+.role-matrix-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: #fdfefe;
+  font-size: 0.8rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.role-matrix-flag input {
+  margin: 0;
+}
+
+.role-matrix-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .site-primary-list {
@@ -1368,10 +1471,10 @@ body {
   z-index: 0;
   isolation: isolate;
   width: 100%;
-  height: 600px;
+  height: 700px;
   overflow: hidden;
   background: var(--navy);
-  scroll-margin-top: 92px;
+  margin-top: 72px;
 }
 .slide {
   position: absolute;
@@ -1395,12 +1498,6 @@ body {
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 33, 71, 0.3) 0%,
-    rgba(0, 33, 71, 0.5) 50%,
-    rgba(0, 33, 71, 0.85) 100%
-  );
   display: flex;
   align-items: flex-end;
   padding: 3rem 4rem;
@@ -1409,6 +1506,7 @@ body {
   color: var(--white);
   max-width: 600px;
   margin-top: 80px;
+  margin-right: 20px;
 }
 .slide-text h1 {
   font-size: 2.2rem;
@@ -3442,7 +3540,7 @@ footer span {
 .social-fixed {
   position: fixed;
   left: 12px;
-  top: 50%;
+  top: 65%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
@@ -3619,7 +3717,7 @@ footer + * {
 .social-fixed {
   position: fixed !important;
   left: 20px !important;
-  top: 50% !important;
+  top: 65% !important;
   transform: translateY(-50%) !important;
   display: flex !important;
   flex-direction: column !important;
@@ -3716,7 +3814,7 @@ footer + * {
 .social-fixed {
   position: fixed !important;
   right: 18px !important;
-  top: 50% !important;
+  top: 65% !important;
   transform: translateY(-50%) !important;
   display: flex !important;
   flex-direction: column !important;
@@ -3805,7 +3903,7 @@ footer + * {
 
 .social-fixed {
   /* Keep the right floating icons vertically centered */
-  top: 50% !important;
+  top: 65% !important;
   transform: translateY(-50%) !important;
   right: 18px !important;
 }

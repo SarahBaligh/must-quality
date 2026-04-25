@@ -36,6 +36,109 @@ const STATUS_LABELS = { fulfilled: 'مستوفي', partial: 'مستوفي جزئ
 const STATUS_COLORS = { fulfilled: '#166534', partial: '#d97706', unfulfilled: '#dc2626', '': '#64748b' };
 const QS_VIEW_STATE_KEY = 'must_quality_qs_view_state';
 
+function getQualityStandardKey(type, standardNumber, program = '') {
+  const cleanType = String(type || '').trim().toLowerCase();
+  const number = Number(standardNumber);
+  if (!cleanType || !Number.isFinite(number) || number <= 0) return '';
+  if (cleanType === 'programmatic') {
+    const programCode = String(program || '').trim().toUpperCase();
+    if (programCode) return `programmatic:${programCode}:${number}`;
+  }
+  return `${cleanType}:${number}`;
+}
+
+function getAllowedQualityStandardKeys() {
+  if (currentUser?.role === 'main_admin' || currentUser?.roleKey === 'main_admin') {
+    return null;
+  }
+  const allowed = currentUser?.permissions?.qualityReports?.allowedStandardKeys;
+  if (!Array.isArray(allowed) || allowed.length === 0) return [];
+  return allowed
+    .map((value) => {
+      const raw = String(value || '').trim();
+      const genericMatch = raw.match(/^(institutional|programmatic)\s*[:#/-]\s*(\d+)$/i);
+      if (genericMatch) {
+        return `${genericMatch[1].toLowerCase()}:${String(parseInt(genericMatch[2], 10) || 0)}`;
+      }
+      const programmaticMatch = raw.match(/^programmatic\s*[:#/-]\s*([a-z0-9_]+)\s*[:#/-]\s*(\d+)$/i);
+      if (programmaticMatch) {
+        return `programmatic:${String(programmaticMatch[1] || '').trim().toUpperCase()}:${String(parseInt(programmaticMatch[2], 10) || 0)}`;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .filter((value) => !value.endsWith(':0'));
+}
+
+function isQualityStandardAccessible(type, standardNumber, program = '') {
+  const allowed = getAllowedQualityStandardKeys();
+  if (allowed === null) return true;
+  if (!allowed.length) return false;
+  const key = getQualityStandardKey(type, standardNumber, program);
+  if (!key) return false;
+  if (allowed.includes(key)) return true;
+  const match = key.match(/^programmatic:[A-Z0-9_]+:(\d+)$/);
+  if (match) return allowed.includes(`programmatic:${match[1]}`);
+  return false;
+}
+
+function getAccessibleStandardEntries(type, program = '') {
+  return getStandardsByType(type)
+    .map((standard, index) => ({ standard, index, number: index + 1 }))
+    .filter((entry) => isQualityStandardAccessible(type, entry.number, program));
+}
+
+function hasAccessibleStandards(type, program = '') {
+  return getAccessibleStandardEntries(type, program).length > 0;
+}
+
+function getAccessibleProgramCodes() {
+  const allowed = getAllowedQualityStandardKeys();
+  const allPrograms = Object.keys(PROGRAM_LABELS);
+  if (allowed === null) return allPrograms;
+  if (!allowed.length) return [];
+  if (allowed.some((key) => /^programmatic:\d+$/.test(key))) return allPrograms;
+  const programSet = new Set();
+  allowed.forEach((key) => {
+    const match = key.match(/^programmatic:([A-Z0-9_]+):\d+$/);
+    if (match) programSet.add(match[1]);
+  });
+  return allPrograms.filter((program) => programSet.has(program));
+}
+
+function applyProgramScopeToSelect(selectId) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  const allowedPrograms = new Set(getAccessibleProgramCodes());
+  const options = Array.from(select.options || []);
+  options.forEach((option) => {
+    if (!option.value) return;
+    const allowed = allowedPrograms.has(String(option.value).toUpperCase());
+    option.disabled = !allowed;
+    option.hidden = !allowed;
+  });
+  if (select.value && !allowedPrograms.has(String(select.value).toUpperCase())) {
+    select.value = '';
+  }
+}
+
+function filterQualityReportsForCurrentUser(reports) {
+  const allowed = getAllowedQualityStandardKeys();
+  if (allowed === null) return reports || [];
+  if (!allowed.length) return [];
+  return (reports || []).filter((report) => {
+    const key = getQualityStandardKey(
+      report?.type || report?.accreditationType,
+      report?.standardNumber ?? (Number(report?.standardIndex) + 1),
+      report?.program,
+    );
+    if (!key) return false;
+    if (allowed.includes(key)) return true;
+    const match = key.match(/^programmatic:[A-Z0-9_]+:(\d+)$/);
+    return !!(match && allowed.includes(`programmatic:${match[1]}`));
+  });
+}
+
 function saveQSViewState(state) {
   try {
     if (!state) {
@@ -43,7 +146,7 @@ function saveQSViewState(state) {
       return;
     }
     localStorage.setItem(QS_VIEW_STATE_KEY, JSON.stringify(state));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function consumeQSViewState() {
@@ -101,32 +204,48 @@ function getLoadedQualityReports() {
   if (typeof loadFromStorage === 'function' && typeof STORAGE_KEYS !== 'undefined') {
     qualityStandardsReports = loadFromStorage(STORAGE_KEYS.qualityReports, []);
   }
-  return Array.isArray(qualityStandardsReports) ? qualityStandardsReports : [];
+  return filterQualityReportsForCurrentUser(Array.isArray(qualityStandardsReports) ? qualityStandardsReports : []);
 }
 
 function renderStandards() {
   const type = document.getElementById('qs-type')?.value || '';
   const area = document.getElementById('standards-area');
   const progGroup = document.getElementById('qs-program-group');
+  const program = document.getElementById('qs-program')?.value || '';
   const stdNumSel = document.getElementById('qs-std-num');
   const notesSection = document.getElementById('qs-notes-section');
   if (!area || !progGroup || !stdNumSel || !notesSection) return;
+
+  applyProgramScopeToSelect('qs-program');
+  applyProgramScopeToSelect('filter-qs-program');
 
   progGroup.style.display = type === 'programmatic' ? 'flex' : 'none';
   stdNumSel.innerHTML = '<option value="">-- الكل --</option>';
   area.innerHTML = '';
   notesSection.style.display = type ? 'block' : 'none';
+  stdNumSel.disabled = !type;
 
   if (!type) return;
 
-  getStandardsByType(type).forEach((s, i) => {
-    stdNumSel.innerHTML += `<option value="${i}">المعيار ${i + 1}: ${s.name}</option>`;
+  const entries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
+  if (!entries.length) {
+    stdNumSel.disabled = true;
+    if (progGroup && type === 'programmatic') progGroup.style.display = 'none';
+    area.innerHTML = `<div class="viewer-notice">لا توجد معايير متاحة لهذا الدور ضمن نطاق الصلاحيات الحالية</div>`;
+    return;
+  }
+
+  stdNumSel.disabled = false;
+
+  entries.forEach(({ standard, index, number }) => {
+    stdNumSel.innerHTML += `<option value="${index}">المعيار ${number}: ${standard.name}</option>`;
   });
   renderStandardCards();
 }
 
 function renderStandardCards() {
   const type = document.getElementById('qs-type')?.value || '';
+  const program = document.getElementById('qs-program')?.value || '';
   const selectedStd = document.getElementById('qs-std-num')?.value || '';
   const area = document.getElementById('standards-area');
   if (!type || !area) {
@@ -134,17 +253,25 @@ function renderStandardCards() {
     return;
   }
 
-  const standards = getStandardsByType(type);
-  const entries = selectedStd !== '' ? [{ standard: standards[parseInt(selectedStd, 10)], index: parseInt(selectedStd, 10) }] : standards.map((standard, index) => ({ standard, index }));
+  const entries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
+  const selectedIndex = selectedStd !== '' ? parseInt(selectedStd, 10) : null;
+  const visibleEntries = selectedIndex !== null
+    ? entries.filter((entry) => entry.index === selectedIndex)
+    : entries;
+
+  if (!visibleEntries.length) {
+    area.innerHTML = `<div class="viewer-notice">لا توجد معايير متاحة لهذا الدور ضمن نطاق الصلاحيات الحالية</div>`;
+    return;
+  }
 
   area.innerHTML = `<div class="form-section"><div class="form-section-title">المعايير والمؤشرات</div><div class="standards-grid" id="stds-grid"></div></div>`;
   const grid = document.getElementById('stds-grid');
-  entries.forEach(({ standard, index }) => {
+  visibleEntries.forEach(({ standard, index, number }) => {
     let rows = '';
     for (let indicator = 1; indicator <= standard.indicators; indicator += 1) {
       rows += `
       <div class="ind-row">
-        <span class="ind-num">${index + 1}.${indicator}</span>
+        <span class="ind-num">${number}.${indicator}</span>
         <span class="ind-name">المؤشر ${indicator}</span>
         <select class="ind-select" id="ind-${index}-${indicator}">
           <option value="">-- اختر --</option>
@@ -159,9 +286,9 @@ function renderStandardCards() {
     grid.innerHTML += `
       <div class="standard-card" data-standard-index="${index}">
         <div class="standard-card-header">
-          <div class="num">${index + 1}</div>
+          <div class="num">${number}</div>
           <div>
-            <div class="name">المعيار ${index + 1}: ${standard.name}</div>
+            <div class="name">المعيار ${number}: ${standard.name}</div>
             <div class="ind-count">${standard.indicators} مؤشر</div>
           </div>
         </div>
@@ -218,6 +345,11 @@ function collectStandardReport(type, standardIndex) {
 }
 
 async function submitQualityStandards() {
+  if (currentUser?.permissions?.qualityReports?.create !== true) {
+    showToast('لا تملك صلاحية إنشاء تقارير معايير الجودة', 'error');
+    return;
+  }
+
   const date = document.getElementById('qs-date')?.value || '';
   const type = document.getElementById('qs-type')?.value || '';
   const selectedStd = document.getElementById('qs-std-num')?.value || '';
@@ -232,15 +364,19 @@ async function submitQualityStandards() {
     return;
   }
 
-  const targets = selectedStd !== '' ? [parseInt(selectedStd, 10)] : getStandardsByType(type).map((_, index) => index);
-  const newReports = targets.map((index) => collectStandardReport(type, index));
+  const accessibleEntries = getAccessibleStandardEntries(type, type === 'programmatic' ? program : '');
+  const targets = selectedStd !== ''
+    ? accessibleEntries.filter((entry) => entry.index === parseInt(selectedStd, 10))
+    : accessibleEntries;
 
-  const canSync =
-    currentUser &&
-    currentUser.role !== 'viewer' &&
-    (currentUser.email === 'admin@must.edu.eg' ||
-      currentUser.role === 'admin' ||
-      currentUser.role === 'main_admin');
+  if (!targets.length) {
+    showToast('لا توجد معايير ضمن نطاق الصلاحيات الحالية', 'error');
+    return;
+  }
+
+  const newReports = targets.map((entry) => collectStandardReport(type, entry.index));
+
+  const canSync = true;
 
   if (canSync) {
     try {
@@ -360,8 +496,16 @@ function updateQSStandardOptions() {
 
 function updateQSViewMode() {
   const type = document.getElementById('filter-qs-type')?.value || '';
+  const program = document.getElementById('filter-qs-program')?.value || '';
   const programWrapper = document.getElementById('filter-qs-program-wrapper');
   const reportWrapper = document.getElementById('filter-qs-report-wrapper');
+  applyProgramScopeToSelect('filter-qs-program');
+  const hasProgrammaticScope = hasAccessibleStandards('programmatic', program);
+  if (type === 'programmatic' && !hasProgrammaticScope) {
+    if (programWrapper) programWrapper.style.display = 'none';
+    if (reportWrapper) reportWrapper.style.display = 'none';
+    return;
+  }
   if (programWrapper) programWrapper.style.display = type === 'programmatic' ? 'flex' : 'none';
   if (reportWrapper) reportWrapper.style.display = type ? 'flex' : 'none';
 }
@@ -498,7 +642,6 @@ function updateQSTableHeader(isSingleStandard) {
       <th>رقم المعيار</th>
       <th>اسم المعيار</th>
       <th>البرنامج</th>
-      <th>حالة الاستيفاء</th>
       <th>ملاحظات المعيار</th>
     </tr>`;
 }
@@ -546,6 +689,12 @@ function renderQSTable() {
   if (type === 'programmatic' && !program) {
     updateQSViewSummary([]);
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--gray)">اختر البرنامج أولًا لعرض المعايير البرامجية</td></tr>';
+    return;
+  }
+
+  if (type === 'programmatic' && !hasAccessibleStandards('programmatic')) {
+    updateQSViewSummary([]);
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--gray)">لا توجد معايير برامجية ضمن نطاق الصلاحيات الحالية</td></tr>';
     return;
   }
 
@@ -782,7 +931,6 @@ async function buildQualityWorkbook(reports) {
       ['اسم المعيار', report.standardName],
       ['البرنامج', report.programLabel || '—'],
       ['تاريخ التقرير', report.date || '—'],
-      ['حالة الاستيفاء', STATUS_LABELS[getStandardStatus(report)] || '—'],
     ], 4);
 
     currentRow += 1;
@@ -840,7 +988,7 @@ async function buildQualityWorkbook(reports) {
   summaryHeaderRowNumber += 1;
 
   const summaryHeaderRow = summarySheet.getRow(summaryHeaderRowNumber);
-  summaryHeaderRow.values = ['م', 'نوع المعيار', 'رقم المعيار', 'اسم المعيار', 'البرنامج', 'حالة الاستيفاء', 'ملاحظات المعيار'];
+  summaryHeaderRow.values = ['م', 'نوع المعيار', 'رقم المعيار', 'اسم المعيار', 'البرنامج', 'ملاحظات المعيار'];
   styleQualityHeaderRow(summaryHeaderRow);
 
   reports.forEach((report, index) => {
@@ -924,7 +1072,7 @@ function buildAllStandardsPdf(reports) {
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
     <style>*{box-sizing:border-box} body{font-family:Cairo,sans-serif;padding:18px;color:#002147;direction:rtl;font-size:12px} table{width:100%;border-collapse:collapse;font-size:.82rem} th{background:#002147;color:#fff;padding:8px;border:1px solid #001530;text-align:right} @page{size:A4 landscape;margin:12mm}@media print{ @page{size:A4 landscape;margin:12mm} body{margin:0;} }</style></head><body>
     ${buildQualityReportHeader('تقارير معايير الجودة', reports.map((report) => `المعيار ${report.standardNumber}: ${report.standardName}`).join(' | '))}
-    <table><thead><tr><th>م</th><th>نوع المعيار</th><th>رقم المعيار</th><th>اسم المعيار</th><th>البرنامج</th><th>حالة الاستيفاء</th><th>ملاحظات المعيار</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>م</th><th>نوع المعيار</th><th>رقم المعيار</th><th>اسم المعيار</th><th>البرنامج</th><th>ملاحظات المعيار</th></tr></thead><tbody>${rows}</tbody></table>
     </body></html>`;
 }
 
@@ -938,9 +1086,34 @@ function buildQualityReportHeader(title, subtitle = '') {
         <div style="font-size:0.9rem;color:#4b5563">وحدة ضمان الجودة</div>
         <div style="font-size:1.15rem;font-weight:800;color:#002147;margin-top:6px">${title}</div>
         ${subtitle ? `<div style="font-size:0.82rem;color:#6b7280;margin-top:2px">${subtitle}</div>` : ''}
-      </div>
-      <img src="${location.origin}/assets/images/quality-unit-logo.jpg" alt="Quality" style="width:72px;height:72px;object-fit:contain" />
-    </div>`;
+      </div>`;
+}
+
+function buildQualityStandardPdf(report) {
+  const indicatorRows = getSortedIndicatorEntries(report).map((item, index) => `
+      <tr>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center">${index + 1}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center">${item.indicatorNumber}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea;text-align:center;color:${STATUS_COLORS[item.status] || '#64748b'};font-weight:700">${STATUS_LABELS[item.status] || '—'}</td>
+        <td style="padding:6px 8px;border:1px solid #d8e0ea">${item.notes || '—'}</td>
+      </tr>`).join('');
+
+  const statusLabel = STATUS_LABELS[getStandardStatus(report)] || '—';
+  const metaSubtitle = `المعيار ${report.standardNumber}: ${report.standardName}${report.programLabel ? ` — ${report.programLabel}` : ''} | ${report.typeLabel} | ${report.date || '—'}`;
+
+  return `
+    <html dir="rtl"><head><meta charset="UTF-8"><title>تقرير معيار من معايير الجودة</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>*{box-sizing:border-box} body{font-family:Cairo,sans-serif;padding:18px;color:#002147;direction:rtl;font-size:12px} table{width:100%;border-collapse:collapse;font-size:.82rem} th{background:#002147;color:#fff;padding:8px;border:1px solid #001530;text-align:right} @page{size:A4 landscape;margin:12mm}@media print{ @page{size:A4 landscape;margin:12mm} body{margin:0;} }</style></head><body>
+    ${buildQualityReportHeader('تقرير معيار من معايير الجودة', metaSubtitle)}
+    <div style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>نوع المعيار:</strong> ${report.typeLabel}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>الحالة العامة:</strong> ${statusLabel}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>المعايير:</strong> ${report.standardNumber}</div>
+      <div style="padding:10px;border:1px solid #dbe4f0;border-radius:10px;background:#f8fafc"><strong>التاريخ:</strong> ${report.date || '—'}</div>
+    </div>
+    <table><thead><tr><th>م</th><th>رقم المؤشر</th><th>حالة المؤشر</th><th>ملاحظات المؤشر</th></tr></thead><tbody>${indicatorRows}</tbody></table>
+    </body></html>`;
 }
 
 function getSortedIndicatorEntries(report) {
